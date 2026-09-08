@@ -104,29 +104,45 @@ bouquet_reseed_seconds = 3600
 # main rather than the latest PyPI release - see the z-image extra in
 # pyproject.toml (`pip install -e ".[z-image]"`). Recommended resolution
 # is one of its trained aspect-ratio presets (1:1, 16:9, 9:16, 4:3, 3:4)
-# rather than an arbitrary width/height - 768x1344 (~9:16) is a reasonable
-# portrait choice to start from, adjusting for your GPU's VRAM. On an
-# 11GB card (e.g. RTX 2080 Ti), start with the settings below; drop to
-# dtype = "float16" if bfloat16 runs slower than expected on an older,
-# pre-Ampere GPU.
+# rather than an arbitrary width/height - 512x896 (~4:7, close to 9:16) is
+# a reasonable portrait choice on a smaller/tighter GPU; scale up (e.g.
+# 768x1344, exactly 2x the pixel dimensions, same aspect ratio) if your
+# card and your refresh_seconds budget (schedule.refresh_seconds, default
+# 60) both have room to spare. On an 11GB card (e.g. RTX 2080 Ti), start
+# with the settings below; drop to dtype = "float16" if bfloat16 runs
+# slower than expected on an older, pre-Ampere GPU.
 #
 # [generation]
 # model = "Tongyi-MAI/Z-Image-Turbo"
 # pipeline = "z-image"
 # dtype = "bfloat16"
-# width = 768
-# height = 1344
+# width = 512
+# height = 896
 # num_inference_steps = 9
 # guidance_scale = 0.0
-# # Z-Image-Turbo's own docs suggest ~16GB as a comfortable target; an 11GB
-# # card (e.g. RTX 2080 Ti) is tight at this resolution. attention_slicing
-# # and vae_tiling (on by default above) will already be in effect. Start
-# # with quantization alone - it's the bigger lever with less speed cost -
-# # but don't assume it's enough by itself: on an 11GB card at this exact
-# # resolution/step count it was NOT enough on its own (still hit
-# # CUDA out of memory). If you hit that, add cpu_offload = "model" too:
+# # Z-Image-Turbo's own docs suggest ~16GB as a comfortable target for its
+# # larger presets. On an 11GB card (e.g. RTX 2080 Ti), attention_slicing
+# # and vae_tiling (on by default above) will already be in effect, but at
+# # the larger 768x1344 preset that alone was not enough - measured on a
+# # 2080 Ti, 768x1344/9 steps needed quantization = "4bit" AND
+# # cpu_offload = "model" together just to fit in VRAM at all, and even
+# # then took ~76 seconds for the denoising loop alone - too slow for the
+# # default 60-second refresh_seconds. Dropping to this smaller 512x896
+# # preset (roughly 44% of the pixel count) both eases the VRAM pressure
+# # and, more importantly for the refresh cadence, cuts generation time
+# # substantially, since attention cost scales worse than linearly with
+# # resolution. Still add both of these if you hit CUDA out of memory or
+# # want more headroom:
 # # quantization = "4bit"
 # # cpu_offload = "model"
+# # If it's still not fast enough at 512x896 even with those, the next
+# # lever to try is fewer num_inference_steps (time scales with step count
+# # directly, unlike resolution) - or drop to an even smaller resolution
+# # like 384x672. Check actual timing and VRAM with:
+# #   time flowervase run --once --verbose
+# # ("real" in the `time` output is the actual generation wall-clock; the
+# # log line "Peak VRAM this generation: N.NN GB" shows how much headroom
+# # you have left, if any)
 
 [display]
 # fullscreen: OpenCV fullscreen window (what the original scripts did)
