@@ -37,10 +37,20 @@ class LocationConfig:
     timezone: str = "America/Chicago"
 
 
+_KNOWN_PIPELINES = {"auto", "z-image"}
+
+
 @dataclass
 class GenerationConfig:
     model: str = "stabilityai/sdxl-turbo"
     device: str = "auto"  # auto | cuda | mps | cpu
+    # Which diffusers pipeline class to load the model with. "auto" uses
+    # AutoPipelineForText2Image, which works for SDXL/SDXL-Turbo-style
+    # self-contained checkpoints. Some newer models ship their own pipeline
+    # class instead - set this to match when using one of those (currently
+    # just "z-image" for Tongyi-MAI/Z-Image-Turbo; see config.example.toml).
+    pipeline: str = "auto"
+    dtype: str = "auto"  # auto | float16 | bfloat16 | float32
     width: int = 512
     height: int = 960
     num_inference_steps: int = 1
@@ -58,6 +68,14 @@ class GenerationConfig:
         if self.device not in {"auto", "cuda", "mps", "cpu"}:
             raise ConfigError(
                 f"generation.device must be one of auto/cuda/mps/cpu, got {self.device!r}"
+            )
+        if self.pipeline not in _KNOWN_PIPELINES:
+            raise ConfigError(
+                f"generation.pipeline must be one of {sorted(_KNOWN_PIPELINES)}, got {self.pipeline!r}"
+            )
+        if self.dtype not in {"auto", "float16", "bfloat16", "float32"}:
+            raise ConfigError(
+                f"generation.dtype must be one of auto/float16/bfloat16/float32, got {self.dtype!r}"
             )
         if self.num_inference_steps < 1:
             raise ConfigError("generation.num_inference_steps must be >= 1")

@@ -146,6 +146,8 @@ def generate_screenshots(
     generator = ImageGenerator(
         config.generation.model,
         device=device_override or config.generation.device,
+        pipeline=config.generation.pipeline,
+        dtype=config.generation.dtype,
         huggingface_token=config.generation.huggingface_token,
     )
 

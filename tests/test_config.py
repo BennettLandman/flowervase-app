@@ -7,6 +7,8 @@ def test_defaults_load_with_no_data():
     config = Config.from_dict({})
     assert config.location.city == "Nashville"
     assert config.generation.model == "stabilityai/sdxl-turbo"
+    assert config.generation.pipeline == "auto"
+    assert config.generation.dtype == "auto"
     assert config.display.mode == "fullscreen"
 
 
@@ -22,9 +24,37 @@ def test_overrides_are_applied():
     assert config.generation.width == 256
 
 
+def test_z_image_style_overrides_are_applied():
+    config = Config.from_dict(
+        {
+            "generation": {
+                "model": "Tongyi-MAI/Z-Image-Turbo",
+                "pipeline": "z-image",
+                "dtype": "bfloat16",
+                "width": 768,
+                "height": 1344,
+                "num_inference_steps": 9,
+            }
+        }
+    )
+    assert config.generation.pipeline == "z-image"
+    assert config.generation.dtype == "bfloat16"
+    assert config.generation.num_inference_steps == 9
+
+
 def test_invalid_device_raises():
     with pytest.raises(ConfigError):
         Config.from_dict({"generation": {"device": "tpu"}})
+
+
+def test_invalid_pipeline_raises():
+    with pytest.raises(ConfigError):
+        Config.from_dict({"generation": {"pipeline": "unknown-pipeline"}})
+
+
+def test_invalid_dtype_raises():
+    with pytest.raises(ConfigError):
+        Config.from_dict({"generation": {"dtype": "int8"}})
 
 
 def test_invalid_display_mode_raises():
@@ -47,3 +77,4 @@ def test_example_config_parses(tmp_path):
     example_path.write_text(template)
     config = Config.load(example_path)
     assert config.location.city == "Nashville"
+    assert config.generation.pipeline == "auto"

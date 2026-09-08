@@ -120,6 +120,47 @@ never ends up in a config you share or commit:
 export HUGGINGFACE_TOKEN=hf_...
 ```
 
+## Alternate models
+
+`stabilityai/sdxl-turbo` (the default) is the safe choice: it's fast
+enough to regenerate an image every minute on almost any CUDA GPU. Two
+alternatives worth knowing about:
+
+**SDXL-Lightning** is a near-drop-in upgrade - same architecture and VRAM
+footprint as SDXL-Turbo, noticeably better image quality, still comfortably
+fast. It ships as a UNet checkpoint layered onto the base SDXL pipeline
+rather than a single self-contained model, so `generator.py` doesn't
+support it yet as just a `model =` change - ask if you want it wired in.
+
+**Z-Image-Turbo** ([Tongyi-MAI](https://huggingface.co/Tongyi-MAI/Z-Image-Turbo),
+Apache 2.0) is newer and larger (6B params), aiming for close-to-FLUX
+quality at a fraction of the compute, in 8-9 steps. It's supported here via
+`generation.pipeline = "z-image"`. Two things to know before switching to
+it:
+
+1. As of this writing, its diffusers pipeline class (`ZImagePipeline`)
+   isn't in a tagged PyPI release yet - only on the diffusers git `main`
+   branch. Install the `z-image` extra instead of the base dependency to
+   pick that up:
+   ```bash
+   pip install -e ".[z-image]"
+   ```
+   If a newer diffusers release ships `ZImagePipeline`, a plain
+   `pip install -e .` will be enough and you can skip this - check
+   https://github.com/huggingface/diffusers/releases.
+
+2. Its own model card recommends `torch.bfloat16`. That's fine on Ampere+
+   GPUs (RTX 30-series and up, A100/H100, ...), but pre-Ampere cards -
+   Turing / RTX 20-series, including the 2080 Ti - have no dedicated
+   tensor-core acceleration for bfloat16 the way they do for float16. If
+   generation is slower than expected on an older card, set
+   `generation.dtype = "float16"` in your config to override it.
+
+Uncomment the `[generation]` block under "Alternate models" in
+[`config/config.example.toml`](config/config.example.toml) for a starting
+config (portrait resolution, step count, etc.), then adjust `dtype`/
+`width`/`height` for your GPU.
+
 ## Run
 
 ```bash

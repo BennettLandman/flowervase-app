@@ -29,6 +29,15 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8.0"]
+# Z-Image-Turbo (see config.example.toml) needs a diffusers pipeline class
+# (ZImagePipeline) that isn't in a tagged PyPI release yet as of this
+# writing - only on the diffusers git main branch. Installing this extra
+# instead of the base diffusers dependency picks that up:
+#   pip install -e ".[z-image]"
+# If a future diffusers release ships ZImagePipeline, the plain
+# `pip install -e .` dependency above will be enough and this extra can go
+# away - check https://github.com/huggingface/diffusers/releases first.
+z-image = ["diffusers @ git+https://github.com/huggingface/diffusers.git"]
 
 [project.scripts]
 flowervase = "flowervase.cli:main"

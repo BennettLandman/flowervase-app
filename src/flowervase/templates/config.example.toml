@@ -19,15 +19,30 @@ longitude = -86.7844
 timezone = "America/Chicago"
 
 [generation]
-# Any diffusers text-to-image model works, but "sdxl-turbo" is the only one
-# fast enough to comfortably regenerate an image every minute. Bigger/slower
-# models exist (see foo3.sh / schnell.py in the original scripts) but need a
-# longer refresh_seconds below.
+# Any diffusers text-to-image model works, but not every model is fast
+# enough to comfortably regenerate an image every minute. "sdxl-turbo" is
+# the safe default. See "Alternate models" below (and the README) for
+# faster/higher-quality options and what changes with each.
 model = "stabilityai/sdxl-turbo"
 
 # "auto" picks CUDA if available, then Apple Silicon (mps), then CPU.
 # Set explicitly if auto-detection picks the wrong device.
 device = "auto"
+
+# Which diffusers pipeline class to load `model` with. Leave as "auto"
+# unless a model's own docs say it needs its own pipeline class (currently
+# only Z-Image-Turbo, via "z-image" - see below).
+pipeline = "auto"
+
+# "auto" picks a sensible dtype per pipeline (float16 for the default
+# "auto" pipeline, bfloat16 for "z-image") when running on CUDA; CPU/MPS
+# always use float32 regardless of this setting. Override explicitly
+# (float16 / bfloat16 / float32) if a model's recommended dtype runs badly
+# on your GPU - e.g. pre-Ampere NVIDIA cards (Turing / RTX 20-series,
+# including the 2080 Ti) have no dedicated tensor-core acceleration for
+# bfloat16 the way they do for float16, so a bfloat16-recommended model may
+# actually be faster there pinned to "float16" instead.
+dtype = "auto"
 
 width = 512
 height = 960
@@ -52,6 +67,36 @@ prompt_template = "Modern black glass vase with a bouquet sitting on a table out
 # 3600 = a new bouquet each hour (the original scripts' actual behavior);
 # 86400 = once a day.
 bouquet_reseed_seconds = 3600
+
+# --- Alternate models -------------------------------------------------
+#
+# SDXL-Lightning: same architecture and VRAM footprint as SDXL-Turbo
+# (comfortable on 8GB+ GPUs) but noticeably better quality, at the cost of
+# a few more steps (still well under a second per step on most GPUs). It
+# ships as a UNet checkpoint layered onto the base SDXL pipeline rather
+# than a single self-contained model, so it isn't a drop-in `model =`
+# swap with the current generator.py - ask if you want this wired in.
+#
+# Z-Image-Turbo (Tongyi-MAI, Apache 2.0): a newer, larger (6B) model
+# claiming close-to-FLUX quality at a fraction of the compute. Needs its
+# own pipeline class and, as of this writing, a diffusers build from git
+# main rather than the latest PyPI release - see the z-image extra in
+# pyproject.toml (`pip install -e ".[z-image]"`). Recommended resolution
+# is one of its trained aspect-ratio presets (1:1, 16:9, 9:16, 4:3, 3:4)
+# rather than an arbitrary width/height - 768x1344 (~9:16) is a reasonable
+# portrait choice to start from, adjusting for your GPU's VRAM. On an
+# 11GB card (e.g. RTX 2080 Ti), start with the settings below; drop to
+# dtype = "float16" if bfloat16 runs slower than expected on an older,
+# pre-Ampere GPU.
+#
+# [generation]
+# model = "Tongyi-MAI/Z-Image-Turbo"
+# pipeline = "z-image"
+# dtype = "bfloat16"
+# width = 768
+# height = 1344
+# num_inference_steps = 9
+# guidance_scale = 0.0
 
 [display]
 # fullscreen: OpenCV fullscreen window (what the original scripts did)

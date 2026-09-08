@@ -53,6 +53,8 @@ def run(config: Config, *, once: bool = False, dry_run: bool = False) -> None:
         generator = ImageGenerator(
             config.generation.model,
             device=config.generation.device,
+            pipeline=config.generation.pipeline,
+            dtype=config.generation.dtype,
             huggingface_token=config.generation.huggingface_token,
         )
         display = Display(config.display)
