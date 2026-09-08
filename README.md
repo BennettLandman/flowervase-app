@@ -1,5 +1,7 @@
 # flowervase
 
+Repo: https://github.com/bennettlandman/flowervase-app
+
 A digital vase that regenerates its own picture once a minute: a fresh
 AI-rendered bouquet, in a black glass vase, in front of the local skyline —
 reflecting the real time of day, the real current weather, a randomly
@@ -45,7 +47,7 @@ documented package, with the bugs found along the way fixed:
 ## Install
 
 ```bash
-git clone <this repo> flowervase-app   # or copy the folder over
+git clone https://github.com/bennettlandman/flowervase-app.git
 cd flowervase-app
 
 python3 -m venv .venv
@@ -104,6 +106,18 @@ if it ever exits — a more robust replacement for the original
 setup; instructions are in the file's comments.
 
 ## Troubleshooting
+
+**`git push` fails with `Permission ... denied to deploy key`** — your
+SSH setup is presenting a repo-scoped deploy key (often left over from
+another project) instead of your personal GitHub key. Easiest fix: switch
+this repo's remote to HTTPS and push again:
+```bash
+git remote set-url origin https://github.com/bennettlandman/flowervase-app.git
+git push -u origin main
+```
+To fix it at the SSH level instead, check `~/.ssh/config` for a `Host
+github.com` block pinning a specific `IdentityFile` and point it at your
+personal key (or give the deploy key its own host alias).
 
 **`ImportError` for `diffusers`/`torch`/`cv2` etc.** — make sure you
 activated the virtualenv (`source .venv/bin/activate`) and ran
