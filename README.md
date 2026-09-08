@@ -251,9 +251,27 @@ activated the virtualenv (`source .venv/bin/activate`) and ran
 `pip install -e .` from this directory.
 
 **PyTorch installed but `flowervase run` says CUDA isn't available** —
-you likely installed the CPU-only PyTorch build. Reinstall following
-https://pytorch.org/get-started/locally/ for your CUDA version, or set
-`generation.device = "cpu"` in your config to run (slowly) on CPU.
+two different root causes look similar; check which one you have.
+
+- No CUDA build at all: you likely installed the CPU-only PyTorch wheel.
+  Reinstall following https://pytorch.org/get-started/locally/ for your
+  CUDA version, or set `generation.device = "cpu"` in your config to run
+  (slowly) on CPU.
+- `UserWarning: CUDA initialization: The NVIDIA driver on your system is
+  too old (found version NNNNN)`: the opposite problem - you have a CUDA
+  build, but it was compiled for a newer CUDA runtime than your installed
+  driver supports. Check what your driver actually supports with
+  `nvidia-smi` (top-right corner, "CUDA Version: X.Y"), then reinstall
+  torch pinned to a wheel at or below that version - e.g. if `nvidia-smi`
+  says 12.6:
+  ```bash
+  pip uninstall -y torch
+  pip install torch --index-url https://download.pytorch.org/whl/cu126
+  ```
+  Verify with `python -c "import torch; print(torch.cuda.is_available())"`
+  before running flowervase again. Without this fix flowervase won't
+  crash - `generation.device = "auto"` just silently falls back to CPU,
+  which is far too slow for a one-minute refresh cycle.
 
 **The fullscreen window never appears / `cv2.error` about a display** —
 OpenCV needs a real X display to draw a window into. If you're SSH'd into
