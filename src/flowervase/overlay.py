@@ -56,12 +56,16 @@ def draw_clock_overlay(
     _, _, w, h = draw.textbbox((0, 0), text, font=font)
     opacity = int(255 * _TRANSPARENCY)
 
-    # Anchored to the bottom of the image. (The original script's version of
-    # this math used a hardcoded `1920/2`, which happened to equal the real
-    # image height since it generated at half resolution - carrying that
-    # forward as a literal `image.height / 2` here was a bug: it put the bar
-    # at the vertical *middle* of the image instead of the bottom edge.)
-    bar_width = min(image.width, 512)
+    # Anchored to the bottom of the image, spanning its full width. (The
+    # original script's version of this math used a hardcoded `1920/2` for
+    # the vertical position, which happened to equal the real image height
+    # since it generated at half resolution - carrying that forward as a
+    # literal `image.height / 2` here was a bug: it put the bar at the
+    # vertical *middle* of the image instead of the bottom edge. A second,
+    # separate bug capped the bar at a hardcoded 512px wide - fine for the
+    # 512px-wide SDXL-Turbo default, but left a gap on wider images like
+    # Z-Image-Turbo's 768px preset.)
+    bar_width = image.width
     draw.rectangle(((0, image.height - h - 10), (bar_width, image.height)), fill=_TINT_COLOR + (opacity,))
     draw.text((bar_width / 2 - w / 2, image.height - h - 15), text, fill=_TEXT_COLOR, font=font)
 
