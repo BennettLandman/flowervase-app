@@ -56,6 +56,10 @@ def run(config: Config, *, once: bool = False, dry_run: bool = False) -> None:
             pipeline=config.generation.pipeline,
             dtype=config.generation.dtype,
             huggingface_token=config.generation.huggingface_token,
+            attention_slicing=config.generation.attention_slicing,
+            vae_tiling=config.generation.vae_tiling,
+            cpu_offload=config.generation.cpu_offload,
+            quantization=config.generation.quantization,
         )
         display = Display(config.display)
 

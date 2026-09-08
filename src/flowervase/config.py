@@ -38,6 +38,8 @@ class LocationConfig:
 
 
 _KNOWN_PIPELINES = {"auto", "z-image"}
+_KNOWN_CPU_OFFLOAD = {"none", "model", "sequential"}
+_KNOWN_QUANTIZATION = {"none", "4bit", "8bit"}
 
 
 @dataclass
@@ -57,6 +59,20 @@ class GenerationConfig:
     guidance_scale: float = 0.0
     seed: int | None = None
     huggingface_token: str | None = None
+    # VRAM-saving knobs - see "Reducing VRAM usage" in the README.
+    # Attention slicing and VAE tiling are effectively free; leave them on.
+    attention_slicing: bool = True
+    vae_tiling: bool = True
+    # none | model | sequential - the big lever for a GPU that's genuinely
+    # too small for a model at full speed. Costs real generation speed;
+    # "sequential" costs a lot of it. CUDA-only, ignored elsewhere.
+    cpu_offload: str = "none"
+    # none | 4bit | 8bit - loads the model's weights themselves in reduced
+    # precision via bitsandbytes, instead of just managing where fp16/bf16
+    # weights live. The biggest single VRAM reduction available, at some
+    # image-quality cost. Only wired up for pipeline = "z-image" right now;
+    # requires the "quantization" extra (see pyproject.toml).
+    quantization: str = "none"
     prompt_template: str = (
         "Modern black glass vase with a bouquet sitting on a table outside "
         "{time_phrase}. The weather is {weather}. {bouquet} {wilting} "
@@ -76,6 +92,25 @@ class GenerationConfig:
         if self.dtype not in {"auto", "float16", "bfloat16", "float32"}:
             raise ConfigError(
                 f"generation.dtype must be one of auto/float16/bfloat16/float32, got {self.dtype!r}"
+            )
+        if self.cpu_offload not in _KNOWN_CPU_OFFLOAD:
+            raise ConfigError(
+                f"generation.cpu_offload must be one of {sorted(_KNOWN_CPU_OFFLOAD)}, got {self.cpu_offload!r}"
+            )
+        if self.quantization not in _KNOWN_QUANTIZATION:
+            raise ConfigError(
+                f"generation.quantization must be one of {sorted(_KNOWN_QUANTIZATION)}, got {self.quantization!r}"
+            )
+        if self.quantization != "none" and self.pipeline != "z-image":
+            raise ConfigError(
+                "generation.quantization is currently only supported with pipeline = \"z-image\" "
+                f"(got pipeline={self.pipeline!r}, quantization={self.quantization!r})"
+            )
+        if self.quantization != "none" and self.cpu_offload != "none":
+            raise ConfigError(
+                "generation.quantization and generation.cpu_offload cannot currently be combined "
+                f"(got quantization={self.quantization!r}, cpu_offload={self.cpu_offload!r}) - "
+                "quantization alone should already give a comfortable VRAM margin; ask if you need both."
             )
         if self.num_inference_steps < 1:
             raise ConfigError("generation.num_inference_steps must be >= 1")

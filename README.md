@@ -159,7 +159,54 @@ it:
 Uncomment the `[generation]` block under "Alternate models" in
 [`config/config.example.toml`](config/config.example.toml) for a starting
 config (portrait resolution, step count, etc.), then adjust `dtype`/
-`width`/`height` for your GPU.
+`width`/`height` for your GPU. If Z-Image-Turbo is tight on your GPU's
+VRAM, see "Reducing VRAM usage" below.
+
+## Reducing VRAM usage
+
+If a model doesn't comfortably fit your GPU's memory - or you'd rather
+free up headroom for something else running on the same card -
+`[generation]` has four knobs, cheapest/safest first:
+
+1. **Nothing to do** - diffusers automatically uses PyTorch's built-in
+   memory-efficient attention (`scaled_dot_product_attention`) whenever
+   torch 2.0+ is installed, which it always is here. There's no separate
+   xformers install needed to get this.
+2. **`attention_slicing = true` and `vae_tiling = true`** (both on by
+   default) - process attention and VAE decoding in chunks instead of one
+   big pass. The speed cost is small to unmeasurable; leave these on
+   unless you have a specific reason not to.
+3. **`quantization`** - `"none"` by default; `"4bit"` or `"8bit"` loads
+   the model's own weights via bitsandbytes instead of full-precision -
+   the single biggest reduction available, since it shrinks the weights
+   themselves rather than just managing where they live, at some
+   image-quality cost. Currently wired up only for `pipeline = "z-image"`,
+   following the loading recipe
+   [Z-Image-Turbo's own authors published](https://huggingface.co/Tongyi-MAI/Z-Image-Turbo/discussions/64)
+   (community reports ~9.5GB peak VRAM at `"4bit"`, vs. ~16GB
+   unquantized - comfortable on an 11GB card like the 2080 Ti). Needs the
+   `quantization` extra:
+   ```bash
+   pip install -e ".[z-image,quantization]"
+   ```
+   Not independently verified here (no GPU in this environment to test
+   against) - it's a direct implementation of the authors' own published
+   recipe, but treat it as new and report back if it misbehaves.
+4. **`cpu_offload`** - `"none"` by default. Set to `"model"` to keep only
+   the pipeline component that's actively running on the GPU at any given
+   moment, moving the rest to CPU RAM between steps; this is a real
+   reduction in peak VRAM for a real (but usually modest) speed cost from
+   shuttling weights over PCIe. `"sequential"` offloads at a much finer
+   grain for the smallest possible footprint, at a much larger speed cost
+   - likely too slow for a once-a-minute refresh unless nothing else fits.
+   Both require a CUDA device; they're ignored (with a logged warning) on
+   `device = "cpu"`/`"mps"`, where there's no separate GPU memory to
+   manage. Not currently combinable with `quantization` (see `config.py`)
+   - quantization alone should already give enough headroom.
+
+Run `flowervase run --once --verbose` after changing any of these - the
+log line `Peak VRAM this generation: N.NN GB` shows exactly how much
+headroom you have (or don't).
 
 ## Run
 

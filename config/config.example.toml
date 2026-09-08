@@ -53,6 +53,25 @@ guidance_scale = 0.0
 # to make the same prompt always render the same image (useful for testing).
 # seed = 42
 
+# --- VRAM usage ---------------------------------------------------------
+# See "Reducing VRAM usage" in the README for the full picture. Short
+# version: attention_slicing and vae_tiling cost essentially nothing, so
+# they default on. cpu_offload is the real lever if a model doesn't fit -
+# "model" trades some generation speed for a real reduction in peak VRAM;
+# "sequential" trades a lot more speed for the smallest possible footprint.
+# Both are ignored (with a warning) on device = "cpu"/"mps".
+attention_slicing = true
+vae_tiling = true
+cpu_offload = "none"  # none | model | sequential
+
+# The biggest single reduction, at some image-quality cost: loads the
+# model's own weights in 4-bit or 8-bit via bitsandbytes instead of
+# full-precision. Currently only supported with pipeline = "z-image", and
+# not combinable with cpu_offload above (quantization alone already gives
+# a comfortable VRAM margin - see "Alternate models" below). Needs the
+# "quantization" extra: pip install -e ".[z-image,quantization]"
+quantization = "none"  # none | 4bit | 8bit
+
 # Only needed for gated/private models. Prefer the HUGGINGFACE_TOKEN or
 # HF_TOKEN environment variable instead of putting a real token in a config
 # file you might share - this field is here for convenience, not as the
@@ -97,6 +116,13 @@ bouquet_reseed_seconds = 3600
 # height = 1344
 # num_inference_steps = 9
 # guidance_scale = 0.0
+# # Z-Image-Turbo's own docs suggest ~16GB as a comfortable target; an 11GB
+# # card (e.g. RTX 2080 Ti) is tight at this resolution. attention_slicing
+# # and vae_tiling (on by default above) will already be in effect; if you
+# # still hit an out-of-memory error, quantization (below) reduces VRAM
+# # much more than cpu_offload does for this model, without the speed
+# # penalty - try it first:
+# # quantization = "4bit"
 
 [display]
 # fullscreen: OpenCV fullscreen window (what the original scripts did)

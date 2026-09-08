@@ -9,6 +9,10 @@ def test_defaults_load_with_no_data():
     assert config.generation.model == "stabilityai/sdxl-turbo"
     assert config.generation.pipeline == "auto"
     assert config.generation.dtype == "auto"
+    assert config.generation.attention_slicing is True
+    assert config.generation.vae_tiling is True
+    assert config.generation.cpu_offload == "none"
+    assert config.generation.quantization == "none"
     assert config.display.mode == "fullscreen"
 
 
@@ -55,6 +59,38 @@ def test_invalid_pipeline_raises():
 def test_invalid_dtype_raises():
     with pytest.raises(ConfigError):
         Config.from_dict({"generation": {"dtype": "int8"}})
+
+
+def test_cpu_offload_override_is_applied():
+    config = Config.from_dict({"generation": {"cpu_offload": "model"}})
+    assert config.generation.cpu_offload == "model"
+
+
+def test_invalid_cpu_offload_raises():
+    with pytest.raises(ConfigError):
+        Config.from_dict({"generation": {"cpu_offload": "full"}})
+
+
+def test_quantization_override_is_applied():
+    config = Config.from_dict({"generation": {"pipeline": "z-image", "quantization": "4bit"}})
+    assert config.generation.quantization == "4bit"
+
+
+def test_invalid_quantization_raises():
+    with pytest.raises(ConfigError):
+        Config.from_dict({"generation": {"pipeline": "z-image", "quantization": "2bit"}})
+
+
+def test_quantization_requires_z_image_pipeline():
+    with pytest.raises(ConfigError):
+        Config.from_dict({"generation": {"pipeline": "auto", "quantization": "4bit"}})
+
+
+def test_quantization_and_cpu_offload_cannot_combine():
+    with pytest.raises(ConfigError):
+        Config.from_dict(
+            {"generation": {"pipeline": "z-image", "quantization": "4bit", "cpu_offload": "model"}}
+        )
 
 
 def test_invalid_display_mode_raises():

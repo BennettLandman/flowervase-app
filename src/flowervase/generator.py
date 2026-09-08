@@ -11,6 +11,35 @@ diffusers' generic ``AutoPipelineForText2Image`` - that's the "auto"
 pipeline below. A few newer models ship their own pipeline class instead;
 Z-Image-Turbo (see config.example.toml) is the one currently supported here
 via ``pipeline = "z-image"``.
+
+VRAM footprint is kept down a few different ways, roughly in order of
+"free" to "costs real speed":
+
+* Memory-efficient attention (PyTorch's scaled_dot_product_attention) is
+  used automatically by diffusers whenever torch>=2.0 is installed, which
+  it always is here (see pyproject.toml) - no flag needed, and there's no
+  separate xformers install to add on top of it.
+* ``generation.attention_slicing`` and ``generation.vae_tiling`` (both on
+  by default) trade a small amount of speed - often not even measurable -
+  for meaningfully lower peak memory, especially at larger resolutions.
+* ``generation.cpu_offload`` ("none" by default) is a lever for a GPU
+  that's genuinely too small for a model at full speed: "model" keeps
+  only the pipeline component that's actively running on the GPU at any
+  moment (real memory savings, a real but usually modest speed cost from
+  shuttling weights over PCIe each step); "sequential" offloads at a much
+  finer grain for the smallest possible footprint, at a much larger speed
+  cost - likely too slow for a once-a-minute refresh unless nothing else
+  fits.
+* ``generation.quantization`` ("none" by default; "4bit"/"8bit" via
+  bitsandbytes) shrinks the model's weights themselves rather than just
+  managing where full-precision weights live - the biggest single
+  reduction available, at some image-quality cost. Currently only wired
+  up for ``pipeline = "z-image"``, following the loading recipe the
+  model's own authors published at
+  https://huggingface.co/Tongyi-MAI/Z-Image-Turbo/discussions/64 - not
+  combinable with cpu_offload yet (see config.py).
+
+See the "Reducing VRAM usage" section in the README for the full picture.
 """
 
 from __future__ import annotations
@@ -58,6 +87,61 @@ def _resolve_dtype(pipeline: str, device: str, dtype_override: str):
     return {"float16": torch.float16, "bfloat16": torch.bfloat16, "float32": torch.float32}[name]
 
 
+def _load_quantized_z_image_pipeline(model_id: str, dtype, quantization: str, token: str | None, device: str):
+    """Load Z-Image-Turbo with its transformer and text encoder quantized
+    via bitsandbytes, following the loading recipe the model's own authors
+    published at
+    https://huggingface.co/Tongyi-MAI/Z-Image-Turbo/discussions/64
+    (community reports ~9.5GB peak VRAM this way, vs. ~16GB unquantized).
+
+    Requires the "quantization" extra: pip install -e ".[z-image,quantization]"
+    """
+    from diffusers import AutoModel, ZImagePipeline
+    from diffusers import BitsAndBytesConfig as DiffusersBitsAndBytesConfig
+    from transformers import BitsAndBytesConfig as TransformersBitsAndBytesConfig
+
+    if quantization == "4bit":
+        bnb_kwargs: dict = {
+            "load_in_4bit": True,
+            "bnb_4bit_quant_type": "nf4",
+            "bnb_4bit_compute_dtype": dtype,
+            "bnb_4bit_use_double_quant": True,
+        }
+    else:  # "8bit"
+        bnb_kwargs = {"load_in_8bit": True}
+
+    token_kwargs: dict = {"token": token} if token else {}
+
+    # Skipping quantization on this specific module is part of the
+    # published recipe - left as-is rather than guessed at.
+    transformer_skip = {"llm_int8_skip_modules": ["transformer_blocks.0.img_mod"]} if quantization == "4bit" else {}
+    transformer = AutoModel.from_pretrained(
+        model_id,
+        subfolder="transformer",
+        quantization_config=DiffusersBitsAndBytesConfig(**bnb_kwargs, **transformer_skip),
+        torch_dtype=dtype,
+        device_map=device,
+        **token_kwargs,
+    )
+
+    text_encoder = AutoModel.from_pretrained(
+        model_id,
+        subfolder="text_encoder",
+        quantization_config=TransformersBitsAndBytesConfig(**bnb_kwargs),
+        torch_dtype=dtype,
+        device_map=device,
+        **token_kwargs,
+    )
+
+    return ZImagePipeline.from_pretrained(
+        model_id,
+        transformer=transformer,
+        text_encoder=text_encoder,
+        torch_dtype=dtype,
+        **token_kwargs,
+    )
+
+
 class ImageGenerator:
     """Wraps a diffusers text-to-image pipeline, loaded once and reused."""
 
@@ -68,18 +152,42 @@ class ImageGenerator:
         pipeline: str = "auto",
         dtype: str = "auto",
         huggingface_token: str | None = None,
+        attention_slicing: bool = True,
+        vae_tiling: bool = True,
+        cpu_offload: str = "none",
+        quantization: str = "none",
     ) -> None:
         import torch
 
         self.device = select_device(device)
         self.dtype = _resolve_dtype(pipeline, self.device, dtype)
-        logger.info("Loading %s onto %s (%s, pipeline=%s)...", model_id, self.device, self.dtype, pipeline)
+        logger.info(
+            "Loading %s onto %s (%s, pipeline=%s, quantization=%s)...",
+            model_id,
+            self.device,
+            self.dtype,
+            pipeline,
+            quantization,
+        )
+
+        if quantization != "none" and self.device != "cuda":
+            raise RuntimeError(
+                f"generation.quantization={quantization!r} requires a CUDA device (bitsandbytes is "
+                f"CUDA-only), but the resolved device is {self.device!r}. Set generation.device = "
+                "\"cuda\" explicitly or generation.quantization = \"none\"."
+            )
 
         kwargs: dict = {"torch_dtype": self.dtype}
         if huggingface_token:
             kwargs["token"] = huggingface_token
 
-        if pipeline == "z-image":
+        quantized_load = pipeline == "z-image" and quantization != "none"
+
+        if quantized_load:
+            self.pipe = _load_quantized_z_image_pipeline(
+                model_id, self.dtype, quantization, huggingface_token, self.device
+            )
+        elif pipeline == "z-image":
             from diffusers import ZImagePipeline
 
             self.pipe = ZImagePipeline.from_pretrained(model_id, **kwargs)
@@ -92,7 +200,34 @@ class ImageGenerator:
                 kwargs["variant"] = "fp16"
             self.pipe = AutoPipelineForText2Image.from_pretrained(model_id, **kwargs)
 
-        self.pipe.to(self.device)
+        # Cheap-to-free memory savings: slice attention computation and VAE
+        # decoding into chunks instead of doing them in one big pass. Safe to
+        # leave on unconditionally - the effect is negligible at low
+        # resolutions and helpful at high ones.
+        if attention_slicing:
+            self.pipe.enable_attention_slicing()
+        if vae_tiling and hasattr(self.pipe, "enable_vae_tiling"):
+            self.pipe.enable_vae_tiling()
+
+        # CPU offload replaces the usual pipe.to(device) - it manages which
+        # component lives on the GPU at any given moment itself. Only
+        # meaningful (and only supported by accelerate) on a CUDA device;
+        # ignored elsewhere, where nothing needs offloading anyway.
+        if cpu_offload != "none" and self.device != "cuda":
+            logger.warning(
+                "generation.cpu_offload=%r has no effect on device=%r (CPU offload is CUDA-only); ignoring.",
+                cpu_offload,
+                self.device,
+            )
+            cpu_offload = "none"
+
+        if cpu_offload == "model":
+            self.pipe.enable_model_cpu_offload()
+        elif cpu_offload == "sequential":
+            self.pipe.enable_sequential_cpu_offload()
+        else:
+            self.pipe.to(self.device)
+
         logger.info("Model loaded.")
 
     def generate(
@@ -112,6 +247,9 @@ class ImageGenerator:
         if seed is not None:
             generator = torch.Generator(device=self.device).manual_seed(seed)
 
+        if self.device == "cuda":
+            torch.cuda.reset_peak_memory_stats()
+
         result = self.pipe(
             prompt=prompt,
             num_inference_steps=num_inference_steps,
@@ -120,4 +258,9 @@ class ImageGenerator:
             height=int(height),
             generator=generator,
         )
+
+        if self.device == "cuda":
+            peak_gb = torch.cuda.max_memory_allocated() / 1e9
+            logger.debug("Peak VRAM this generation: %.2f GB", peak_gb)
+
         return result.images[0]
