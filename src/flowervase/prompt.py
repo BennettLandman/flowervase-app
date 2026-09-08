@@ -5,11 +5,15 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
-
-from astral import LocationInfo
+from typing import TYPE_CHECKING
 
 from . import bouquet, timeofday, weather
 from .config import Config
+
+if TYPE_CHECKING:
+    # Only needed for the type hint below - keeps `prompt.PromptContext`
+    # (used by screenshots.py) importable without astral installed.
+    from astral import LocationInfo
 
 
 @dataclass

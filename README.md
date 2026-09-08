@@ -33,6 +33,45 @@ documented package, with the bugs found along the way fixed:
   anyone you hand this to) can point it at a different city without editing
   code.
 
+## Screenshots
+
+<!-- Generated with `flowervase screenshots` - see below. Re-run it and
+     commit the updated PNGs any time you want to refresh this gallery. -->
+
+| | | | |
+|---|---|---|---|
+| ![Monday, at sunrise](screenshots/monday-sunrise.png) | ![Tuesday, in the morning](screenshots/tuesday-morning.png) | ![Wednesday, at midday](screenshots/wednesday-midday.png) | ![Thursday, in the afternoon](screenshots/thursday-afternoon.png) |
+| Monday, at sunrise — fresh bouquet | Tuesday, in the morning | Wednesday, at midday | Thursday, in the afternoon |
+| ![Friday, at sunset](screenshots/friday-sunset.png) | ![Saturday, at night](screenshots/saturday-night.png) | ![Sunday, in the morning, fully wilted](screenshots/sunday-wilted.png) | |
+| Friday, at sunset | Saturday, at night | Sunday, in the morning — fully wilted | |
+
+One image per day of the week, so the gallery doubles as a demo of the
+day-of-week wilting feature (fresh Monday → fully wilted Sunday) alongside
+a spread of times of day, seasons, and weather.
+
+Generate these yourself — needs the same GPU (or Apple Silicon) setup as
+`flowervase run`, see [Requirements](#requirements) below:
+
+```bash
+flowervase screenshots
+```
+
+This writes `monday-sunrise.png` … `sunday-wilted.png` plus a combined
+`contact-sheet.png` to `./screenshots/` (pass `--out-dir` to change that),
+using fixed, reproducible prompts rather than the real current date/weather
+— so the gallery looks the same regardless of when you run it. Useful
+flags:
+
+```bash
+flowervase screenshots --dry-run          # log the 7 prompts, generate nothing
+flowervase screenshots --scenes monday-sunrise,sunday-wilted   # just a couple
+flowervase screenshots --device mps       # override generation.device for this run
+flowervase screenshots --no-contact-sheet # skip the combined grid image
+```
+
+Commit the resulting PNGs to the repo once you're happy with them so the
+table above renders on GitHub.
+
 ## Requirements
 
 - Python 3.11+
@@ -152,8 +191,9 @@ src/flowervase/
   overlay.py     # draws the current-time text onto the generated image
   display.py     # OpenCV fullscreen/windowed display
   app.py         # the run loop tying it all together
-  cli.py         # `flowervase run` / `flowervase init`
-tests/           # unit tests for the non-GPU logic (weather, time, bouquet, config)
+  screenshots.py # builds the fixed set of sample images for the README gallery
+  cli.py         # `flowervase run` / `flowervase init` / `flowervase screenshots`
+tests/           # unit tests for the non-GPU logic (weather, time, bouquet, config, screenshots)
 config/config.example.toml
 systemd/flowervase.service
 ```
