@@ -1,0 +1,149 @@
+# flowervase
+
+A digital vase that regenerates its own picture once a minute: a fresh
+AI-rendered bouquet, in a black glass vase, in front of the local skyline —
+reflecting the real time of day, the real current weather, a randomly
+chosen seasonal bouquet, and how many days it's been since the "flowers"
+went out (fresh Monday, fully wilted by Sunday).
+
+This is a rewrite of an earlier pile of scratch scripts (`foo5.py` …
+`foo13.py`, run in a loop by `fo.sh`) into an installable, configurable,
+documented package, with the bugs found along the way fixed:
+
+- The original weather lookup fetched the real forecast and then
+  unconditionally overwrote it with a hardcoded "violent rain showers"
+  before using it. Removed — the real forecast is used.
+- The original text overlay loaded a font file (`Umpush-Bold.ttf`) that
+  didn't exist anywhere in the project, so every run crashed right after
+  paying for a GPU image generation. Now a custom font is optional; the
+  default falls back to Pillow's built-in font, which needs no file at all.
+- The original save path (`./flower-log/...`) assumed a directory that was
+  never created. Now output directories are created automatically.
+- The original diffusion pipeline was reloaded from scratch on every single
+  one-minute cycle. Now it's loaded once and reused for the life of the run.
+- The original loop had no error handling at all, so any transient failure
+  (a flaky weather request, a GPU hiccup) killed the process, and the outer
+  `fo.sh while true` loop would restart it — paying the full model-load
+  cost again. Now a single bad cycle is logged and retried after a short
+  backoff, without restarting the whole process.
+- Location, model, image size, refresh cadence, display mode, and prompt
+  wording are all in one config file instead of hardcoded — so you (or
+  anyone you hand this to) can point it at a different city without editing
+  code.
+
+## Requirements
+
+- Python 3.11+
+- An NVIDIA GPU with CUDA for reasonable speed (SDXL-Turbo can also run on
+  CPU or Apple Silicon via `device = "mps"`, but a full-resolution image
+  every 60 seconds needs a GPU — CPU/MPS are fine for testing with
+  `--dry-run` or a longer `refresh_seconds`).
+- A display (physical monitor, or an X session with `DISPLAY` set) for the
+  fullscreen window. Headless boxes can still generate images with
+  `display.mode = "none"` and serve `foo.png` some other way.
+
+## Install
+
+```bash
+git clone <this repo> flowervase-app   # or copy the folder over
+cd flowervase-app
+
+python3 -m venv .venv
+source .venv/bin/activate
+
+# Install PyTorch first, matching your platform/CUDA version — see
+# https://pytorch.org/get-started/locally/ for the exact command for your
+# machine. For example, on a CUDA 12.1 GPU server:
+pip install torch --index-url https://download.pytorch.org/whl/cu121
+
+# Then install flowervase itself and its remaining dependencies:
+pip install -e .
+```
+
+## Configure
+
+```bash
+flowervase init                       # writes ~/.config/flowervase/config.toml
+$EDITOR ~/.config/flowervase/config.toml
+```
+
+See [`config/config.example.toml`](config/config.example.toml) for every
+available setting with comments — city/coordinates, which model to use,
+image size, refresh cadence, display mode, and the prompt template itself.
+
+If a model needs a Hugging Face token (SDXL-Turbo, the default, does not),
+set it as an environment variable rather than in the config file, so it
+never ends up in a config you share or commit:
+
+```bash
+export HUGGINGFACE_TOKEN=hf_...
+```
+
+## Run
+
+```bash
+# Try it once, without opening a display window or needing a GPU:
+flowervase run --dry-run
+
+# Generate and show a single image, to check your config/hardware:
+flowervase run --once
+
+# Run continuously (Ctrl+C, or press "q"/Escape in the window, to stop):
+flowervase run
+```
+
+By default flowervase looks for `~/.config/flowervase/config.toml`; pass
+`--config /path/to/config.toml` to use a different one.
+
+## Run it as a service (Linux, e.g. a shared GPU server)
+
+See [`systemd/flowervase.service`](systemd/flowervase.service) for an
+example unit that starts flowervase on boot and restarts it automatically
+if it ever exits — a more robust replacement for the original
+`fo.sh`/`while true` shell loop. It needs a couple of paths edited for your
+setup; instructions are in the file's comments.
+
+## Troubleshooting
+
+**`ImportError` for `diffusers`/`torch`/`cv2` etc.** — make sure you
+activated the virtualenv (`source .venv/bin/activate`) and ran
+`pip install -e .` from this directory.
+
+**PyTorch installed but `flowervase run` says CUDA isn't available** —
+you likely installed the CPU-only PyTorch build. Reinstall following
+https://pytorch.org/get-started/locally/ for your CUDA version, or set
+`generation.device = "cpu"` in your config to run (slowly) on CPU.
+
+**The fullscreen window never appears / `cv2.error` about a display** —
+OpenCV needs a real X display to draw a window into. If you're SSH'd into
+a headless server, either run flowervase from a session that has
+`DISPLAY` set to a real X server, or set `display.mode = "none"` in your
+config and just use the saved image file at `output.image_path`.
+
+**Weather always says the same thing** — check `flowervase run --verbose`
+for a logged warning; if the Open-Meteo request is failing (no network, or
+the server has no outbound internet access), weather falls back to a
+generic "changing skies" phrase rather than crashing.
+
+## Project layout
+
+```
+src/flowervase/
+  config.py      # config file loading + validation
+  weather.py     # Open-Meteo lookup + weather-code -> phrase mapping
+  timeofday.py   # sunrise/sunset -> time-of-day phrase (astral)
+  bouquet.py     # seasonal flower picks + day-of-week wilting text
+  prompt.py      # combines the above into the final image prompt
+  generator.py   # diffusers pipeline: load once, generate on demand
+  overlay.py     # draws the current-time text onto the generated image
+  display.py     # OpenCV fullscreen/windowed display
+  app.py         # the run loop tying it all together
+  cli.py         # `flowervase run` / `flowervase init`
+tests/           # unit tests for the non-GPU logic (weather, time, bouquet, config)
+config/config.example.toml
+systemd/flowervase.service
+```
+
+## License
+
+MIT — see [`LICENSE`](LICENSE).

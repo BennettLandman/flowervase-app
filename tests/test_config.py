@@ -1,0 +1,49 @@
+import pytest
+
+from flowervase.config import Config, ConfigError
+
+
+def test_defaults_load_with_no_data():
+    config = Config.from_dict({})
+    assert config.location.city == "Nashville"
+    assert config.generation.model == "stabilityai/sdxl-turbo"
+    assert config.display.mode == "fullscreen"
+
+
+def test_overrides_are_applied():
+    config = Config.from_dict(
+        {
+            "location": {"city": "Austin", "latitude": 30.27, "longitude": -97.74},
+            "generation": {"device": "cpu", "width": 256, "height": 256},
+        }
+    )
+    assert config.location.city == "Austin"
+    assert config.generation.device == "cpu"
+    assert config.generation.width == 256
+
+
+def test_invalid_device_raises():
+    with pytest.raises(ConfigError):
+        Config.from_dict({"generation": {"device": "tpu"}})
+
+
+def test_invalid_display_mode_raises():
+    with pytest.raises(ConfigError):
+        Config.from_dict({"display": {"mode": "holographic"}})
+
+
+def test_missing_file_raises_helpful_error(tmp_path):
+    missing = tmp_path / "does-not-exist.toml"
+    with pytest.raises(ConfigError, match="not found"):
+        Config.load(missing)
+
+
+def test_example_config_parses(tmp_path):
+    # The template shipped for `flowervase init` must itself be valid.
+    from importlib import resources
+
+    template = resources.files("flowervase.templates").joinpath("config.example.toml").read_text()
+    example_path = tmp_path / "config.toml"
+    example_path.write_text(template)
+    config = Config.load(example_path)
+    assert config.location.city == "Nashville"

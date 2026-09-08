@@ -1,0 +1,18 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+*.egg-info/
+build/
+dist/
+.cache/
+.pytest_cache/
+
+# Runtime output (see [output] in config.toml)
+flower-log/
+foo.png
+*.log
+
+# Never commit real secrets - copy config.example.toml to config.toml instead
+config.toml
+.env

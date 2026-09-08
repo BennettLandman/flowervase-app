@@ -1,0 +1,37 @@
+# Example systemd unit for running flowervase continuously on a GPU server
+# with a display attached, restarting automatically on failure - a more
+# robust replacement for the original `while true; do python3 foo13.py; done`
+# in fo.sh.
+#
+# Install (as root):
+#   cp systemd/flowervase.service /etc/systemd/system/flowervase.service
+#   # edit the User=, WorkingDirectory=, ExecStart=, and DISPLAY= lines below
+#   # for your setup first.
+#   systemctl daemon-reload
+#   systemctl enable --now flowervase
+#
+# Logs: journalctl -u flowervase -f
+#
+# Note: cv2's fullscreen window needs a real X display to draw into. If this
+# runs on a headless box accessed only over SSH, either run it from a login
+# session on the physical console/X server instead of as a systemd service,
+# or set display.mode = "none" in config.toml and serve foo.png some other
+# way (e.g. a simple web server pointed at output.image_path).
+
+[Unit]
+Description=flowervase - AI-generated flower vase display
+After=graphical.target network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=REPLACE_WITH_YOUR_USERNAME
+WorkingDirectory=/home/REPLACE_WITH_YOUR_USERNAME/flowervase-app
+Environment=DISPLAY=:0
+Environment=HUGGINGFACE_TOKEN=
+ExecStart=/home/REPLACE_WITH_YOUR_USERNAME/flowervase-app/.venv/bin/flowervase run --config /home/REPLACE_WITH_YOUR_USERNAME/.config/flowervase/config.toml
+Restart=on-failure
+RestartSec=15
+
+[Install]
+WantedBy=graphical.target

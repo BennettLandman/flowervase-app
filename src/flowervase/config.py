@@ -1,0 +1,155 @@
+"""Configuration loading for flowervase.
+
+Everything a person needs to change to point flowervase at a different
+city, model, screen, or output location lives in one TOML file. See
+``config/config.example.toml`` for a fully commented template.
+"""
+
+from __future__ import annotations
+
+import os
+import sys
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+if sys.version_info >= (3, 11):
+    import tomllib
+else:  # pragma: no cover - project requires >=3.11
+    import tomli as tomllib  # type: ignore[no-redef]
+
+
+class ConfigError(Exception):
+    """Raised when a config file is missing, malformed, or invalid."""
+
+
+def _expand(path_str: str) -> Path:
+    return Path(os.path.expanduser(os.path.expandvars(path_str)))
+
+
+@dataclass
+class LocationConfig:
+    city: str = "Nashville"
+    region: str = "Tennessee"
+    country: str = "United States"
+    latitude: float = 36.1659
+    longitude: float = -86.7844
+    timezone: str = "America/Chicago"
+
+
+@dataclass
+class GenerationConfig:
+    model: str = "stabilityai/sdxl-turbo"
+    device: str = "auto"  # auto | cuda | mps | cpu
+    width: int = 512
+    height: int = 960
+    num_inference_steps: int = 1
+    guidance_scale: float = 0.0
+    seed: int | None = None
+    huggingface_token: str | None = None
+    prompt_template: str = (
+        "Modern black glass vase with a bouquet sitting on a table outside "
+        "{time_phrase}. The weather is {weather}. {bouquet} {wilting} "
+        "The skyline of the city of {city} is in the background."
+    )
+    bouquet_reseed_seconds: int = 3600
+
+    def __post_init__(self) -> None:
+        if self.device not in {"auto", "cuda", "mps", "cpu"}:
+            raise ConfigError(
+                f"generation.device must be one of auto/cuda/mps/cpu, got {self.device!r}"
+            )
+        if self.num_inference_steps < 1:
+            raise ConfigError("generation.num_inference_steps must be >= 1")
+        if self.width <= 0 or self.height <= 0:
+            raise ConfigError("generation.width and generation.height must be positive")
+
+
+@dataclass
+class DisplayConfig:
+    mode: str = "fullscreen"  # fullscreen | window | none
+    monitor_index: int = 0
+    show_clock_overlay: bool = True
+    font_path: str | None = None
+    font_size: int = 36
+
+    def __post_init__(self) -> None:
+        if self.mode not in {"fullscreen", "window", "none"}:
+            raise ConfigError("display.mode must be one of fullscreen/window/none")
+
+
+@dataclass
+class OutputConfig:
+    image_path: Path = field(default_factory=lambda: _expand("~/.local/share/flowervase/foo.png"))
+    log_dir: Path = field(default_factory=lambda: _expand("~/.local/share/flowervase/flower-log"))
+    save_history: bool = True
+
+
+@dataclass
+class WeatherConfig:
+    enabled: bool = True
+    request_timeout_seconds: int = 10
+
+
+@dataclass
+class ScheduleConfig:
+    align_to_minute: bool = True
+    refresh_seconds: int = 60
+    error_backoff_seconds: int = 15
+
+
+@dataclass
+class Config:
+    location: LocationConfig = field(default_factory=LocationConfig)
+    generation: GenerationConfig = field(default_factory=GenerationConfig)
+    display: DisplayConfig = field(default_factory=DisplayConfig)
+    output: OutputConfig = field(default_factory=OutputConfig)
+    weather: WeatherConfig = field(default_factory=WeatherConfig)
+    schedule: ScheduleConfig = field(default_factory=ScheduleConfig)
+
+    @classmethod
+    def load(cls, path: str | Path) -> "Config":
+        path = Path(path).expanduser()
+        if not path.is_file():
+            raise ConfigError(
+                f"Config file not found: {path}\n"
+                f"Run `flowervase init --path {path}` to create one from the template."
+            )
+        try:
+            with path.open("rb") as f:
+                raw = tomllib.load(f)
+        except tomllib.TOMLDecodeError as exc:
+            raise ConfigError(f"Could not parse {path}: {exc}") from exc
+        return cls.from_dict(raw)
+
+    @classmethod
+    def from_dict(cls, raw: dict[str, Any]) -> "Config":
+        location = LocationConfig(**raw.get("location", {}))
+        generation = GenerationConfig(**raw.get("generation", {}))
+        display = DisplayConfig(**raw.get("display", {}))
+
+        output_raw = dict(raw.get("output", {}))
+        if "image_path" in output_raw:
+            output_raw["image_path"] = _expand(output_raw["image_path"])
+        if "log_dir" in output_raw:
+            output_raw["log_dir"] = _expand(output_raw["log_dir"])
+        output = OutputConfig(**output_raw)
+
+        weather = WeatherConfig(**raw.get("weather", {}))
+        schedule = ScheduleConfig(**raw.get("schedule", {}))
+
+        # A token can also come from the environment; env var wins only if the
+        # config left it unset, so a shared config.toml never needs a secret in it.
+        if not generation.huggingface_token:
+            generation.huggingface_token = os.environ.get("HUGGINGFACE_TOKEN") or os.environ.get(
+                "HF_TOKEN"
+            )
+
+        return cls(
+            location=location,
+            generation=generation,
+            display=display,
+            output=output,
+            weather=weather,
+            schedule=schedule,
+        )
