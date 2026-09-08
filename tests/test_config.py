@@ -86,10 +86,20 @@ def test_quantization_requires_z_image_pipeline():
         Config.from_dict({"generation": {"pipeline": "auto", "quantization": "4bit"}})
 
 
-def test_quantization_and_cpu_offload_cannot_combine():
+def test_quantization_and_model_cpu_offload_can_combine():
+    # Necessary in practice on a tight card - observed over-budget with
+    # quantization alone on an 11GB GPU at 768x1344/9 steps.
+    config = Config.from_dict(
+        {"generation": {"pipeline": "z-image", "quantization": "4bit", "cpu_offload": "model"}}
+    )
+    assert config.generation.quantization == "4bit"
+    assert config.generation.cpu_offload == "model"
+
+
+def test_quantization_and_sequential_cpu_offload_cannot_combine():
     with pytest.raises(ConfigError):
         Config.from_dict(
-            {"generation": {"pipeline": "z-image", "quantization": "4bit", "cpu_offload": "model"}}
+            {"generation": {"pipeline": "z-image", "quantization": "4bit", "cpu_offload": "sequential"}}
         )
 
 

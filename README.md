@@ -182,16 +182,20 @@ free up headroom for something else running on the same card -
    themselves rather than just managing where they live, at some
    image-quality cost. Currently wired up only for `pipeline = "z-image"`,
    following the loading recipe
-   [Z-Image-Turbo's own authors published](https://huggingface.co/Tongyi-MAI/Z-Image-Turbo/discussions/64)
-   (community reports ~9.5GB peak VRAM at `"4bit"`, vs. ~16GB
-   unquantized - comfortable on an 11GB card like the 2080 Ti). Needs the
-   `quantization` extra:
+   [Z-Image-Turbo's own authors published](https://huggingface.co/Tongyi-MAI/Z-Image-Turbo/discussions/64).
+   Needs the `quantization` extra:
    ```bash
    pip install -e ".[z-image,quantization]"
    ```
-   Not independently verified here (no GPU in this environment to test
-   against) - it's a direct implementation of the authors' own published
-   recipe, but treat it as new and report back if it misbehaves.
+   **Don't assume quantization alone is enough on an 11GB card** - on an
+   RTX 2080 Ti at 768x1344/9 steps, `"4bit"` alone still hit `CUDA out of
+   memory` partway through generation (the process was already using
+   ~10.3GB of a ~10.6GB usable budget before the OOM). Combine it with
+   `cpu_offload = "model"` (below) if you hit that - the published recipe
+   covers this combination too and reports ~5.4GB peak VRAM that way
+   (vs. ~9.5GB quantized alone, vs. ~16GB unquantized - all on a roomier
+   RTX 3090, so treat the exact numbers as directional, not a promise for
+   your card).
 4. **`cpu_offload`** - `"none"` by default. Set to `"model"` to keep only
    the pipeline component that's actively running on the GPU at any given
    moment, moving the rest to CPU RAM between steps; this is a real
@@ -201,8 +205,9 @@ free up headroom for something else running on the same card -
    - likely too slow for a once-a-minute refresh unless nothing else fits.
    Both require a CUDA device; they're ignored (with a logged warning) on
    `device = "cpu"`/`"mps"`, where there's no separate GPU memory to
-   manage. Not currently combinable with `quantization` (see `config.py`)
-   - quantization alone should already give enough headroom.
+   manage. `"model"` is combinable with `quantization` (see above -
+   often necessary together, not just either/or); `"sequential"` isn't
+   (unverified, no published recipe for that combination).
 
 Run `flowervase run --once --verbose` after changing any of these - the
 log line `Peak VRAM this generation: N.NN GB` shows exactly how much

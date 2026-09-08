@@ -71,7 +71,10 @@ class GenerationConfig:
     # precision via bitsandbytes, instead of just managing where fp16/bf16
     # weights live. The biggest single VRAM reduction available, at some
     # image-quality cost. Only wired up for pipeline = "z-image" right now;
-    # requires the "quantization" extra (see pyproject.toml).
+    # requires the "quantization" extra (see pyproject.toml). Combinable
+    # with cpu_offload = "model" (often necessary together, not just
+    # either/or - quantization alone was observed over budget on an 11GB
+    # card); not combinable with cpu_offload = "sequential".
     quantization: str = "none"
     prompt_template: str = (
         "Modern black glass vase with a bouquet sitting on a table outside "
@@ -106,11 +109,11 @@ class GenerationConfig:
                 "generation.quantization is currently only supported with pipeline = \"z-image\" "
                 f"(got pipeline={self.pipeline!r}, quantization={self.quantization!r})"
             )
-        if self.quantization != "none" and self.cpu_offload != "none":
+        if self.quantization != "none" and self.cpu_offload == "sequential":
             raise ConfigError(
-                "generation.quantization and generation.cpu_offload cannot currently be combined "
-                f"(got quantization={self.quantization!r}, cpu_offload={self.cpu_offload!r}) - "
-                "quantization alone should already give a comfortable VRAM margin; ask if you need both."
+                "generation.quantization is not currently combinable with "
+                'generation.cpu_offload = "sequential" (unverified - no published recipe for it); '
+                '"model" is fine and often necessary together with quantization.'
             )
         if self.num_inference_steps < 1:
             raise ConfigError("generation.num_inference_steps must be >= 1")

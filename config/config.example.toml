@@ -66,10 +66,12 @@ cpu_offload = "none"  # none | model | sequential
 
 # The biggest single reduction, at some image-quality cost: loads the
 # model's own weights in 4-bit or 8-bit via bitsandbytes instead of
-# full-precision. Currently only supported with pipeline = "z-image", and
-# not combinable with cpu_offload above (quantization alone already gives
-# a comfortable VRAM margin - see "Alternate models" below). Needs the
-# "quantization" extra: pip install -e ".[z-image,quantization]"
+# full-precision. Currently only supported with pipeline = "z-image".
+# Combinable with cpu_offload = "model" above (often necessary together,
+# not just either/or - quantization alone was observed to still exceed
+# an 11GB card's budget at 768x1344/9 steps - see "Alternate models"
+# below); not combinable with cpu_offload = "sequential" (unverified).
+# Needs the "quantization" extra: pip install -e ".[z-image,quantization]"
 quantization = "none"  # none | 4bit | 8bit
 
 # Only needed for gated/private models. Prefer the HUGGINGFACE_TOKEN or
@@ -118,11 +120,13 @@ bouquet_reseed_seconds = 3600
 # guidance_scale = 0.0
 # # Z-Image-Turbo's own docs suggest ~16GB as a comfortable target; an 11GB
 # # card (e.g. RTX 2080 Ti) is tight at this resolution. attention_slicing
-# # and vae_tiling (on by default above) will already be in effect; if you
-# # still hit an out-of-memory error, quantization (below) reduces VRAM
-# # much more than cpu_offload does for this model, without the speed
-# # penalty - try it first:
+# # and vae_tiling (on by default above) will already be in effect. Start
+# # with quantization alone - it's the bigger lever with less speed cost -
+# # but don't assume it's enough by itself: on an 11GB card at this exact
+# # resolution/step count it was NOT enough on its own (still hit
+# # CUDA out of memory). If you hit that, add cpu_offload = "model" too:
 # # quantization = "4bit"
+# # cpu_offload = "model"
 
 [display]
 # fullscreen: OpenCV fullscreen window (what the original scripts did)

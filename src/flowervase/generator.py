@@ -36,8 +36,12 @@ VRAM footprint is kept down a few different ways, roughly in order of
   reduction available, at some image-quality cost. Currently only wired
   up for ``pipeline = "z-image"``, following the loading recipe the
   model's own authors published at
-  https://huggingface.co/Tongyi-MAI/Z-Image-Turbo/discussions/64 - not
-  combinable with cpu_offload yet (see config.py).
+  https://huggingface.co/Tongyi-MAI/Z-Image-Turbo/discussions/64. On a
+  genuinely tight card, combine it with ``cpu_offload = "model"`` (also
+  from that recipe) - quantization alone got observed peak VRAM on an
+  11GB RTX 2080 Ti *over* budget at 768x1344/9 steps, so don't assume
+  quantization alone is enough on a card that size; "sequential" isn't
+  combinable with quantization (unverified, no published recipe for it).
 
 See the "Reducing VRAM usage" section in the README for the full picture.
 """
@@ -87,12 +91,26 @@ def _resolve_dtype(pipeline: str, device: str, dtype_override: str):
     return {"float16": torch.float16, "bfloat16": torch.bfloat16, "float32": torch.float32}[name]
 
 
-def _load_quantized_z_image_pipeline(model_id: str, dtype, quantization: str, token: str | None, device: str):
+def _load_quantized_z_image_pipeline(
+    model_id: str, dtype, quantization: str, token: str | None, device: str, offload_after_load: bool
+):
     """Load Z-Image-Turbo with its transformer and text encoder quantized
     via bitsandbytes, following the loading recipe the model's own authors
     published at
     https://huggingface.co/Tongyi-MAI/Z-Image-Turbo/discussions/64
-    (community reports ~9.5GB peak VRAM this way, vs. ~16GB unquantized).
+    (community reports ~9.5GB peak VRAM quantized alone, ~5.4GB quantized
+    + cpu_offload, vs. ~16GB unquantized - all on an RTX 3090; a smaller
+    card can need the offload too, not just quantization alone).
+
+    bitsandbytes quantization itself needs a CUDA kernel to produce the
+    packed low-bit weights, so components are always loaded via
+    ``device_map=device`` (straight onto the GPU) regardless of
+    ``offload_after_load`` - there's no way to quantize directly onto CPU.
+    When ``offload_after_load`` is set (cpu_offload = "model" alongside
+    quantization), each component is moved back to CPU right after that
+    load, matching the published recipe's own ``USE_CPU_OFFLOAD`` branch;
+    the caller then calls ``pipe.enable_model_cpu_offload()`` instead of
+    ``pipe.to(device)``, which manages GPU placement itself from there.
 
     Requires the "quantization" extra: pip install -e ".[z-image,quantization]"
     """
@@ -123,6 +141,8 @@ def _load_quantized_z_image_pipeline(model_id: str, dtype, quantization: str, to
         device_map=device,
         **token_kwargs,
     )
+    if offload_after_load:
+        transformer = transformer.to("cpu")
 
     text_encoder = AutoModel.from_pretrained(
         model_id,
@@ -132,6 +152,8 @@ def _load_quantized_z_image_pipeline(model_id: str, dtype, quantization: str, to
         device_map=device,
         **token_kwargs,
     )
+    if offload_after_load:
+        text_encoder = text_encoder.to("cpu")
 
     return ZImagePipeline.from_pretrained(
         model_id,
@@ -185,7 +207,12 @@ class ImageGenerator:
 
         if quantized_load:
             self.pipe = _load_quantized_z_image_pipeline(
-                model_id, self.dtype, quantization, huggingface_token, self.device
+                model_id,
+                self.dtype,
+                quantization,
+                huggingface_token,
+                self.device,
+                offload_after_load=(cpu_offload == "model"),
             )
         elif pipeline == "z-image":
             from diffusers import ZImagePipeline
@@ -212,7 +239,11 @@ class ImageGenerator:
         # CPU offload replaces the usual pipe.to(device) - it manages which
         # component lives on the GPU at any given moment itself. Only
         # meaningful (and only supported by accelerate) on a CUDA device;
-        # ignored elsewhere, where nothing needs offloading anyway.
+        # ignored elsewhere, where nothing needs offloading anyway. For a
+        # quantized_load, the transformer/text_encoder were already moved
+        # back to CPU by _load_quantized_z_image_pipeline above when
+        # cpu_offload == "model" - enable_model_cpu_offload() takes it from
+        # there, exactly as in the recipe this follows.
         if cpu_offload != "none" and self.device != "cuda":
             logger.warning(
                 "generation.cpu_offload=%r has no effect on device=%r (CPU offload is CUDA-only); ignoring.",
