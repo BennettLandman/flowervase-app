@@ -44,7 +44,8 @@ def draw_clock_overlay(
     font_path: str | None = None,
     font_size: int = 36,
 ) -> Image.Image:
-    """Return a copy of ``image`` with the current time stamped in the top-left."""
+    """Return a copy of ``image`` with the current time stamped in a bar
+    along the bottom edge."""
     text = now.strftime("%-I:%M %p")
     font = _load_font(font_path, font_size)
 
@@ -55,9 +56,14 @@ def draw_clock_overlay(
     _, _, w, h = draw.textbbox((0, 0), text, font=font)
     opacity = int(255 * _TRANSPARENCY)
 
+    # Anchored to the bottom of the image. (The original script's version of
+    # this math used a hardcoded `1920/2`, which happened to equal the real
+    # image height since it generated at half resolution - carrying that
+    # forward as a literal `image.height / 2` here was a bug: it put the bar
+    # at the vertical *middle* of the image instead of the bottom edge.)
     bar_width = min(image.width, 512)
-    draw.rectangle(((0, image.height / 2 - h - 10), (bar_width, image.height / 2)), fill=_TINT_COLOR + (opacity,))
-    draw.text((bar_width / 2 - w / 2, image.height / 2 - h - 15), text, fill=_TEXT_COLOR, font=font)
+    draw.rectangle(((0, image.height - h - 10), (bar_width, image.height)), fill=_TINT_COLOR + (opacity,))
+    draw.text((bar_width / 2 - w / 2, image.height - h - 15), text, fill=_TEXT_COLOR, font=font)
 
     composited = Image.alpha_composite(image, overlay)
     return composited.convert("RGB")
