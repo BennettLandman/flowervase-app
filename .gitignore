@@ -16,3 +16,4 @@ foo.png
 # Never commit real secrets - copy config.example.toml to config.toml instead
 config.toml
 .env
+.DS_Store

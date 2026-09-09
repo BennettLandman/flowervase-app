@@ -37,9 +37,13 @@ class LocationConfig:
     timezone: str = "America/Chicago"
 
 
-_KNOWN_PIPELINES = {"auto", "z-image"}
+_KNOWN_PIPELINES = {"auto", "z-image", "sdxl-lightning"}
 _KNOWN_CPU_OFFLOAD = {"none", "model", "sequential"}
 _KNOWN_QUANTIZATION = {"none", "4bit", "8bit"}
+# SDXL-Lightning ships four distilled checkpoints, one per step count -
+# generation.num_inference_steps picks which one gets loaded (see
+# generator.py), so it can't be an arbitrary positive int for this pipeline.
+_SDXL_LIGHTNING_STEPS = {1, 2, 4, 8}
 
 
 @dataclass
@@ -48,9 +52,11 @@ class GenerationConfig:
     device: str = "auto"  # auto | cuda | mps | cpu
     # Which diffusers pipeline class to load the model with. "auto" uses
     # AutoPipelineForText2Image, which works for SDXL/SDXL-Turbo-style
-    # self-contained checkpoints. Some newer models ship their own pipeline
-    # class instead - set this to match when using one of those (currently
-    # just "z-image" for Tongyi-MAI/Z-Image-Turbo; see config.example.toml).
+    # self-contained checkpoints. A few models need something else - set
+    # this to match when using one of those (see config.example.toml):
+    # "z-image" for Tongyi-MAI/Z-Image-Turbo, or "sdxl-lightning" for a
+    # SDXL-Lightning UNet layered onto a base SDXL pipeline (model = the
+    # base SDXL checkpoint, not SDXL-Lightning itself).
     pipeline: str = "auto"
     dtype: str = "auto"  # auto | float16 | bfloat16 | float32
     width: int = 512
@@ -115,6 +121,19 @@ class GenerationConfig:
                 'generation.cpu_offload = "sequential" (unverified - no published recipe for it); '
                 '"model" is fine and often necessary together with quantization.'
             )
+        if self.pipeline == "sdxl-lightning":
+            if self.num_inference_steps not in _SDXL_LIGHTNING_STEPS:
+                raise ConfigError(
+                    "generation.num_inference_steps must be one of "
+                    f"{sorted(_SDXL_LIGHTNING_STEPS)} for pipeline = \"sdxl-lightning\" (it "
+                    f"selects which published checkpoint to load), got {self.num_inference_steps!r}"
+                )
+            if self.guidance_scale != 0.0:
+                raise ConfigError(
+                    "generation.guidance_scale must be 0.0 for pipeline = \"sdxl-lightning\" "
+                    f"(the published checkpoints are distilled for CFG-free sampling), got "
+                    f"{self.guidance_scale!r}"
+                )
         if self.num_inference_steps < 1:
             raise ConfigError("generation.num_inference_steps must be >= 1")
         if self.width <= 0 or self.height <= 0:

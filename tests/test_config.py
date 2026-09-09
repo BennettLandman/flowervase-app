@@ -103,6 +103,35 @@ def test_quantization_and_sequential_cpu_offload_cannot_combine():
         )
 
 
+def test_sdxl_lightning_accepts_a_valid_step_count():
+    config = Config.from_dict(
+        {
+            "generation": {
+                "model": "stabilityai/stable-diffusion-xl-base-1.0",
+                "pipeline": "sdxl-lightning",
+                "num_inference_steps": 4,
+                "guidance_scale": 0.0,
+            }
+        }
+    )
+    assert config.generation.pipeline == "sdxl-lightning"
+    assert config.generation.num_inference_steps == 4
+
+
+def test_sdxl_lightning_rejects_an_unpublished_step_count():
+    with pytest.raises(ConfigError):
+        Config.from_dict(
+            {"generation": {"pipeline": "sdxl-lightning", "num_inference_steps": 5, "guidance_scale": 0.0}}
+        )
+
+
+def test_sdxl_lightning_requires_zero_guidance_scale():
+    with pytest.raises(ConfigError):
+        Config.from_dict(
+            {"generation": {"pipeline": "sdxl-lightning", "num_inference_steps": 4, "guidance_scale": 7.5}}
+        )
+
+
 def test_invalid_display_mode_raises():
     with pytest.raises(ConfigError):
         Config.from_dict({"display": {"mode": "holographic"}})

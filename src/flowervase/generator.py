@@ -6,11 +6,22 @@ one-minute refresh paid the full model-load cost again. Here the pipeline
 is loaded once, in :meth:`ImageGenerator.__init__`, and reused for every
 :meth:`ImageGenerator.generate` call.
 
-Most models (SDXL, SDXL-Turbo, SDXL-Lightning, ...) load fine through
+Most self-contained models (SDXL, SDXL-Turbo, ...) load fine through
 diffusers' generic ``AutoPipelineForText2Image`` - that's the "auto"
-pipeline below. A few newer models ship their own pipeline class instead;
-Z-Image-Turbo (see config.example.toml) is the one currently supported here
-via ``pipeline = "z-image"``.
+pipeline below. A few models need something else:
+
+* Z-Image-Turbo (see config.example.toml) ships its own pipeline class -
+  ``pipeline = "z-image"``.
+* SDXL-Lightning isn't a self-contained checkpoint at all - it's a UNet
+  meant to replace the base SDXL pipeline's own UNet - so it's loaded via
+  ``pipeline = "sdxl-lightning"``, following the loading recipe published
+  at https://huggingface.co/ByteDance/SDXL-Lightning. ``generation.model``
+  should be a base SDXL checkpoint (e.g.
+  "stabilityai/stable-diffusion-xl-base-1.0"), not SDXL-Lightning itself.
+  ``generation.num_inference_steps`` must be 1, 2, 4, or 8 - it picks
+  which of the four published checkpoints to load, not just how the
+  sampler runs, so it can't be changed per-generation the way it can for
+  other pipelines.
 
 VRAM footprint is kept down a few different ways, roughly in order of
 "free" to "costs real speed":
@@ -76,6 +87,7 @@ def select_device(preference: str) -> str:
 _DEFAULT_DTYPE_BY_PIPELINE = {
     "auto": "float16",
     "z-image": "bfloat16",
+    "sdxl-lightning": "float16",
 }
 
 
@@ -164,6 +176,62 @@ def _load_quantized_z_image_pipeline(
     )
 
 
+_LIGHTNING_REPO = "ByteDance/SDXL-Lightning"
+_LIGHTNING_STEPS = (1, 2, 4, 8)
+
+
+def _load_sdxl_lightning_pipeline(model_id: str, num_inference_steps: int, dtype, token: str | None, device: str):
+    """Load SDXL-Lightning: a UNet checkpoint from ByteDance/SDXL-Lightning
+    layered onto a base SDXL pipeline (``model_id``, e.g.
+    "stabilityai/stable-diffusion-xl-base-1.0" - not SDXL-Lightning itself,
+    which only publishes UNet weights, not a full pipeline), following the
+    loading recipe published at
+    https://huggingface.co/ByteDance/SDXL-Lightning
+
+    Which of the four published checkpoints gets loaded is controlled by
+    ``num_inference_steps`` (1/2/4/8, matching config.toml) rather than a
+    separate setting - each checkpoint is distilled for exactly that many
+    steps, so generation.num_inference_steps must match at call time too
+    (ImageGenerator enforces this - see generate() below).
+    """
+    from diffusers import EulerDiscreteScheduler, StableDiffusionXLPipeline, UNet2DConditionModel
+    from huggingface_hub import hf_hub_download
+    from safetensors.torch import load_file
+
+    if num_inference_steps not in _LIGHTNING_STEPS:
+        raise RuntimeError(
+            f"pipeline = \"sdxl-lightning\" requires generation.num_inference_steps to be one "
+            f"of {_LIGHTNING_STEPS} (it selects which published checkpoint to load - see "
+            f"https://huggingface.co/ByteDance/SDXL-Lightning), got {num_inference_steps!r}"
+        )
+
+    token_kwargs: dict = {"token": token} if token else {}
+
+    ckpt = (
+        "sdxl_lightning_1step_unet_x0.safetensors"
+        if num_inference_steps == 1
+        else f"sdxl_lightning_{num_inference_steps}step_unet.safetensors"
+    )
+    unet = UNet2DConditionModel.from_config(model_id, subfolder="unet", **token_kwargs).to(device, dtype)
+    unet.load_state_dict(load_file(hf_hub_download(_LIGHTNING_REPO, ckpt), device=device))
+
+    pipe_kwargs: dict = {"torch_dtype": dtype}
+    if dtype == __import__("torch").float16:
+        pipe_kwargs["variant"] = "fp16"
+    pipe = StableDiffusionXLPipeline.from_pretrained(model_id, unet=unet, **pipe_kwargs, **token_kwargs)
+
+    # The 1-step checkpoint predicts the clean sample directly rather than
+    # noise (prediction_type="sample"); 2/4/8-step checkpoints use the
+    # pipeline's normal epsilon prediction. Both need "trailing" timestep
+    # spacing - part of the published recipe, not a guess.
+    scheduler_kwargs: dict = {"timestep_spacing": "trailing"}
+    if num_inference_steps == 1:
+        scheduler_kwargs["prediction_type"] = "sample"
+    pipe.scheduler = EulerDiscreteScheduler.from_config(pipe.scheduler.config, **scheduler_kwargs)
+
+    return pipe
+
+
 class ImageGenerator:
     """Wraps a diffusers text-to-image pipeline, loaded once and reused."""
 
@@ -178,6 +246,7 @@ class ImageGenerator:
         vae_tiling: bool = True,
         cpu_offload: str = "none",
         quantization: str = "none",
+        num_inference_steps: int = 1,
     ) -> None:
         import torch
 
@@ -205,6 +274,12 @@ class ImageGenerator:
 
         quantized_load = pipeline == "z-image" and quantization != "none"
 
+        # SDXL-Lightning bakes num_inference_steps into which checkpoint gets
+        # loaded, so a later generate() call with a different value would
+        # silently produce nonsense - remember it here so generate() can
+        # check.
+        self._fixed_num_inference_steps = num_inference_steps if pipeline == "sdxl-lightning" else None
+
         if quantized_load:
             self.pipe = _load_quantized_z_image_pipeline(
                 model_id,
@@ -218,6 +293,10 @@ class ImageGenerator:
             from diffusers import ZImagePipeline
 
             self.pipe = ZImagePipeline.from_pretrained(model_id, **kwargs)
+        elif pipeline == "sdxl-lightning":
+            self.pipe = _load_sdxl_lightning_pipeline(
+                model_id, num_inference_steps, self.dtype, huggingface_token, self.device
+            )
         else:
             from diffusers import AutoPipelineForText2Image
 
@@ -273,6 +352,14 @@ class ImageGenerator:
     ):
         """Generate a single PIL image for ``prompt``."""
         import torch
+
+        if self._fixed_num_inference_steps is not None and num_inference_steps != self._fixed_num_inference_steps:
+            raise RuntimeError(
+                f"This pipeline was loaded with the sdxl-lightning "
+                f"{self._fixed_num_inference_steps}-step checkpoint, but generate() was called with "
+                f"num_inference_steps={num_inference_steps!r}. These must match - change "
+                f"generation.num_inference_steps in config.toml instead (it selects the checkpoint)."
+            )
 
         generator = None
         if seed is not None:

@@ -153,6 +153,7 @@ def generate_screenshots(
         vae_tiling=config.generation.vae_tiling,
         cpu_offload=config.generation.cpu_offload,
         quantization=config.generation.quantization,
+        num_inference_steps=config.generation.num_inference_steps,
     )
 
     written: list[Path] = []

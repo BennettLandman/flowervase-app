@@ -49,6 +49,12 @@ One image per day of the week, so the gallery doubles as a demo of the
 day-of-week wilting feature (fresh Monday → fully wilted Sunday) alongside
 a spread of times of day, seasons, and weather.
 
+These were generated at 512x896 (the fast-but-below-Z-Image-Turbo's-
+recommended-resolution-range option documented in
+[`config/config.example.toml`](config/config.example.toml)) - included here
+as a real answer to "does that actually look OK": yes, no obvious
+degradation at this size.
+
 Generate these yourself — needs the same GPU (or Apple Silicon) setup as
 `flowervase run`, see [Requirements](#requirements) below:
 
@@ -126,11 +132,22 @@ export HUGGINGFACE_TOKEN=hf_...
 enough to regenerate an image every minute on almost any CUDA GPU. Two
 alternatives worth knowing about:
 
-**SDXL-Lightning** is a near-drop-in upgrade - same architecture and VRAM
-footprint as SDXL-Turbo, noticeably better image quality, still comfortably
-fast. It ships as a UNet checkpoint layered onto the base SDXL pipeline
-rather than a single self-contained model, so `generator.py` doesn't
-support it yet as just a `model =` change - ask if you want it wired in.
+**SDXL-Lightning** ([ByteDance](https://huggingface.co/ByteDance/SDXL-Lightning))
+is a near-drop-in upgrade - same architecture and VRAM footprint as
+SDXL-Turbo, noticeably better image quality, still comfortably fast. It's
+supported here via `generation.pipeline = "sdxl-lightning"`. Two things
+that make it different from a plain `model =` swap:
+
+1. It doesn't ship a full pipeline, only a UNet checkpoint meant to
+   replace the base SDXL pipeline's own UNet - so `generation.model`
+   should point at a base SDXL checkpoint (e.g.
+   `stabilityai/stable-diffusion-xl-base-1.0`), not SDXL-Lightning itself.
+2. `generation.num_inference_steps` isn't just a sampling-quality knob for
+   this pipeline - it picks *which* of the four published checkpoints
+   gets loaded (1, 2, 4, or 8 steps; anything else is rejected at config
+   load time), so it has to match at both config-load time and every
+   `generate()` call. `generation.guidance_scale` has to stay `0.0` too -
+   these checkpoints are distilled for CFG-free sampling.
 
 **Z-Image-Turbo** ([Tongyi-MAI](https://huggingface.co/Tongyi-MAI/Z-Image-Turbo),
 Apache 2.0) is newer and larger (6B params), aiming for close-to-FLUX
@@ -156,11 +173,14 @@ it:
    generation is slower than expected on an older card, set
    `generation.dtype = "float16"` in your config to override it.
 
-Uncomment the `[generation]` block under "Alternate models" in
-[`config/config.example.toml`](config/config.example.toml) for a starting
-config (portrait resolution, step count, etc.), then adjust `dtype`/
-`width`/`height` for your GPU. If Z-Image-Turbo is tight on your GPU's
-VRAM, see "Reducing VRAM usage" below.
+[`config/config.example.toml`](config/config.example.toml) has a
+ready-to-uncomment `[generation]` block for each of these under "Alternate
+models" - one for SDXL-Lightning, and two for Z-Image-Turbo (a resolution
+in its officially recommended range vs. a smaller, faster, technically-off-
+that-range option; see the comments there for the tradeoff). Uncomment the
+one you want and adjust `dtype`/`width`/`height` for your GPU from there.
+If Z-Image-Turbo is tight on your GPU's VRAM, see "Reducing VRAM usage"
+below.
 
 ## Reducing VRAM usage
 

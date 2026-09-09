@@ -91,12 +91,29 @@ bouquet_reseed_seconds = 3600
 
 # --- Alternate models -------------------------------------------------
 #
-# SDXL-Lightning: same architecture and VRAM footprint as SDXL-Turbo
-# (comfortable on 8GB+ GPUs) but noticeably better quality, at the cost of
-# a few more steps (still well under a second per step on most GPUs). It
-# ships as a UNet checkpoint layered onto the base SDXL pipeline rather
-# than a single self-contained model, so it isn't a drop-in `model =`
-# swap with the current generator.py - ask if you want this wired in.
+# SDXL-Lightning (ByteDance): same architecture and VRAM footprint as
+# SDXL-Turbo (comfortable on 8GB+ GPUs) but noticeably better quality, at
+# the cost of a few more steps (still well under a second per step on most
+# GPUs). It ships as a UNet checkpoint meant to replace the base SDXL
+# pipeline's own UNet, not a single self-contained model - so `model`
+# below is the *base* SDXL checkpoint, not SDXL-Lightning itself, and
+# `num_inference_steps` isn't just a sampling-quality knob: it picks
+# which of the four published checkpoints (1/2/4/8-step) gets loaded, so
+# it has to be exactly one of those four values, and `guidance_scale` has
+# to stay 0.0 (these checkpoints are distilled for CFG-free sampling).
+#
+# [generation]
+# model = "stabilityai/stable-diffusion-xl-base-1.0"
+# pipeline = "sdxl-lightning"
+# dtype = "float16"
+# width = 1024
+# height = 1024
+# num_inference_steps = 4  # 1 | 2 | 4 | 8 - picks the checkpoint, not just sampling steps
+# guidance_scale = 0.0     # must stay 0.0 - these checkpoints are CFG-distilled
+#
+# 4-step is a good starting point (fast, noticeably better than SDXL-Turbo);
+# try 8-step if you want a bit more quality and have the time budget, or
+# 1-step if you need SDXL-Turbo-level speed with somewhat better output.
 #
 # Z-Image-Turbo (Tongyi-MAI, Apache 2.0): a newer, larger (6B) model
 # claiming close-to-FLUX quality at a fraction of the compute. Needs its
