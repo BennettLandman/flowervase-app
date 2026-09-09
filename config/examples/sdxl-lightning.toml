@@ -1,0 +1,99 @@
+# flowervase configuration - SDXL-Lightning, on an 11GB RTX 2080 Ti
+#
+# Save this next to flowervase-app (or anywhere) as config.toml, then:
+#   flowervase run --config config.toml
+#   flowervase screenshots --config config.toml
+#
+# SDXL-Lightning is the same architecture and VRAM footprint as SDXL-Turbo
+# (~7GB in float16) - comfortably fits an 11GB 2080 Ti, so no cpu_offload
+# or quantization needed here either.
+
+[location]
+city = "Nashville"
+region = "Tennessee"
+country = "United States"
+latitude = 36.1659
+longitude = -86.7844
+timezone = "America/Chicago"
+
+[generation]
+# The *base* SDXL checkpoint - SDXL-Lightning itself only publishes UNet
+# weights, not a full pipeline (see pipeline = "sdxl-lightning" below).
+model = "stabilityai/stable-diffusion-xl-base-1.0"
+
+# "auto" picks CUDA if available, then Apple Silicon (mps), then CPU.
+device = "auto"
+
+# Loads a ByteDance/SDXL-Lightning UNet checkpoint onto the base SDXL
+# pipeline above, instead of the base pipeline's own (much slower) UNet.
+pipeline = "sdxl-lightning"
+
+# float16 - fast and fully tensor-core-accelerated on every CUDA GPU,
+# including pre-Ampere cards like the 2080 Ti.
+dtype = "float16"
+
+width = 1024
+height = 1024
+
+# Picks which of the four published checkpoints gets loaded (1/2/4/8 are
+# the only valid values here) - not just a sampling-quality knob. 4-step
+# is a good starting point: fast, and noticeably better than SDXL-Turbo.
+# Try 8 for a bit more quality if you have the time budget, or 1 for
+# SDXL-Turbo-level speed with somewhat better output.
+num_inference_steps = 4
+
+# Must stay 0.0 - these checkpoints are distilled for CFG-free sampling;
+# flowervase will refuse to start otherwise.
+guidance_scale = 0.0
+
+# Leave unset for a different random image every refresh. Set to an integer
+# to make the same prompt always render the same image (useful for testing).
+# seed = 42
+
+# --- VRAM usage ---------------------------------------------------------
+# Nothing to do here for SDXL-Lightning on an 11GB card - these are the
+# defaults, kept explicit for clarity. See "Reducing VRAM usage" in the
+# README if you ever need to change them.
+attention_slicing = true
+vae_tiling = true
+cpu_offload = "none"   # none | model | sequential
+quantization = "none"  # none | 4bit | 8bit - only supported for pipeline = "z-image"
+
+# Only needed for gated/private models - neither SDXL-Lightning nor the
+# base SDXL checkpoint above needs one. Prefer the HUGGINGFACE_TOKEN or
+# HF_TOKEN environment variable instead of putting a real token in a
+# config file you might share.
+# huggingface_token = ""
+
+# How the four ingredients (time of day, weather, bouquet, wilting) get
+# assembled into the final prompt. {city} comes from [location] above.
+prompt_template = "Modern black glass vase with a bouquet sitting on a table outside {time_phrase}. The weather is {weather}. {bouquet} {wilting} The skyline of the city of {city} is in the background."
+
+# How often the seasonal bouquet description is re-randomized, in seconds.
+bouquet_reseed_seconds = 3600
+
+[display]
+# fullscreen: OpenCV fullscreen window (what the original scripts did)
+# window: a normal, resizable window - handy for testing on a laptop
+# none: generate and save images without opening any window (headless)
+mode = "fullscreen"
+monitor_index = 0
+show_clock_overlay = true
+# Path to a .ttf/.otf font for the clock overlay. Leave unset to use
+# Pillow's built-in scalable font, which needs no extra files.
+# font_path = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+font_size = 36
+
+[output]
+image_path = "~/.local/share/flowervase/foo.png"
+log_dir = "~/.local/share/flowervase/flower-log"
+save_history = true
+
+[weather]
+enabled = true
+request_timeout_seconds = 10
+
+[schedule]
+align_to_minute = true
+refresh_seconds = 60
+error_backoff_seconds = 15

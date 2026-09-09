@@ -8,9 +8,14 @@ reflecting the real time of day, the real current weather, a randomly
 chosen seasonal bouquet, and how many days it's been since the "flowers"
 went out (fresh Monday, fully wilted by Sunday).
 
-This is a rewrite of an earlier pile of scratch scripts (`foo5.py` …
-`foo13.py`, run in a loop by `fo.sh`) into an installable, configurable,
-documented package, with the bugs found along the way fixed:
+Originally built as a project for Vanderbilt's "Studio in AI" course - a
+hand-written pile of scratch scripts (`foo5.py` … `foo13.py`, run in a
+loop by `fo.sh`). This repo is now also a demonstration of porting and
+extending that hand-written code with Claude: the rewrite into an
+installable, configurable, documented package described below, and
+everything added since (additional models, VRAM-reduction options, the
+screenshot gallery), was built and iterated on with Claude rather than by
+hand. The rewrite fixed the bugs found along the way:
 
 - The original weather lookup fetched the real forecast and then
   unconditionally overwrote it with a hardcoded "violent rain showers"
@@ -117,6 +122,9 @@ $EDITOR ~/.config/flowervase/config.toml
 See [`config/config.example.toml`](config/config.example.toml) for every
 available setting with comments — city/coordinates, which model to use,
 image size, refresh cadence, display mode, and the prompt template itself.
+If you just want a working config for one of the three supported models on
+an 11GB-class GPU (RTX 2080 Ti), skip straight to
+[`config/examples/`](config/examples/) - see "Alternate models" below.
 
 If a model needs a Hugging Face token (SDXL-Turbo, the default, does not),
 set it as an environment variable rather than in the config file, so it
@@ -130,7 +138,12 @@ export HUGGINGFACE_TOKEN=hf_...
 
 `stabilityai/sdxl-turbo` (the default) is the safe choice: it's fast
 enough to regenerate an image every minute on almost any CUDA GPU. Two
-alternatives worth knowing about:
+alternatives worth knowing about. For all three,
+[`config/examples/`](config/examples/) has a complete, ready-to-copy
+`config.toml` tuned for an 11GB RTX 2080 Ti (`sdxl-turbo.toml`,
+`sdxl-lightning.toml`, `z-image-turbo.toml`) - a different GPU may have
+room to loosen the VRAM-saving settings in the Z-Image-Turbo one, or want
+them added to the other two.
 
 **SDXL-Lightning** ([ByteDance](https://huggingface.co/ByteDance/SDXL-Lightning))
 is a near-drop-in upgrade - same architecture and VRAM footprint as
@@ -173,14 +186,15 @@ it:
    generation is slower than expected on an older card, set
    `generation.dtype = "float16"` in your config to override it.
 
-[`config/config.example.toml`](config/config.example.toml) has a
+[`config/config.example.toml`](config/config.example.toml) also has a
 ready-to-uncomment `[generation]` block for each of these under "Alternate
-models" - one for SDXL-Lightning, and two for Z-Image-Turbo (a resolution
-in its officially recommended range vs. a smaller, faster, technically-off-
-that-range option; see the comments there for the tradeoff). Uncomment the
-one you want and adjust `dtype`/`width`/`height` for your GPU from there.
-If Z-Image-Turbo is tight on your GPU's VRAM, see "Reducing VRAM usage"
-below.
+models" (one for SDXL-Lightning, and two for Z-Image-Turbo - a resolution
+in its officially recommended range vs. the smaller, faster,
+technically-off-that-range option that [`config/examples/z-image-turbo.toml`](config/examples/z-image-turbo.toml)
+uses; see the comments there for the tradeoff) - use these instead of the
+ready-made examples above if you're adapting settings for different
+hardware rather than just an 11GB 2080 Ti. If Z-Image-Turbo is tight on
+your GPU's VRAM, see "Reducing VRAM usage" below.
 
 ## Reducing VRAM usage
 
@@ -326,6 +340,8 @@ src/flowervase/
   cli.py         # `flowervase run` / `flowervase init` / `flowervase screenshots`
 tests/           # unit tests for the non-GPU logic (weather, time, bouquet, config, screenshots)
 config/config.example.toml
+config/examples/   # ready-to-copy config.toml per supported model, tuned for an 11GB 2080 Ti
+screenshots/        # committed sample gallery (see "Screenshots" above)
 systemd/flowervase.service
 ```
 

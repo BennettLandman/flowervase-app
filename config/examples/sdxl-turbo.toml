@@ -1,0 +1,92 @@
+# flowervase configuration - SDXL-Turbo (the project default), on an
+# 11GB RTX 2080 Ti
+#
+# Save this next to flowervase-app (or anywhere) as config.toml, then:
+#   flowervase run --config config.toml
+#   flowervase screenshots --config config.toml
+#
+# SDXL-Turbo is the lightest of the three supported models (~7GB in
+# float16) - it fits an 11GB 2080 Ti with room to spare, so none of the
+# VRAM-saving knobs below are needed here. They're left at their defaults
+# (attention_slicing/vae_tiling on - both essentially free either way;
+# cpu_offload/quantization off - nothing to trade speed for on this model).
+
+[location]
+city = "Nashville"
+region = "Tennessee"
+country = "United States"
+latitude = 36.1659
+longitude = -86.7844
+timezone = "America/Chicago"
+
+[generation]
+model = "stabilityai/sdxl-turbo"
+
+# "auto" picks CUDA if available, then Apple Silicon (mps), then CPU.
+device = "auto"
+
+# "auto" uses diffusers' AutoPipelineForText2Image, which works directly
+# for SDXL-Turbo's self-contained checkpoint.
+pipeline = "auto"
+
+# float16 - fast and fully tensor-core-accelerated on every CUDA GPU,
+# including pre-Ampere cards like the 2080 Ti (unlike bfloat16, which
+# only gets that acceleration on Ampere+).
+dtype = "float16"
+
+width = 512
+height = 960
+num_inference_steps = 1
+guidance_scale = 0.0
+
+# Leave unset for a different random image every refresh. Set to an integer
+# to make the same prompt always render the same image (useful for testing).
+# seed = 42
+
+# --- VRAM usage ---------------------------------------------------------
+# Nothing to do here for SDXL-Turbo on an 11GB card - these are the
+# defaults, kept explicit for clarity. See "Reducing VRAM usage" in the
+# README if you ever need to change them (e.g. running something else on
+# the same GPU at the same time).
+attention_slicing = true
+vae_tiling = true
+cpu_offload = "none"   # none | model | sequential
+quantization = "none"  # none | 4bit | 8bit - only supported for pipeline = "z-image" anyway
+
+# Only needed for gated/private models - SDXL-Turbo doesn't need one.
+# Prefer the HUGGINGFACE_TOKEN or HF_TOKEN environment variable instead of
+# putting a real token in a config file you might share.
+# huggingface_token = ""
+
+# How the four ingredients (time of day, weather, bouquet, wilting) get
+# assembled into the final prompt. {city} comes from [location] above.
+prompt_template = "Modern black glass vase with a bouquet sitting on a table outside {time_phrase}. The weather is {weather}. {bouquet} {wilting} The skyline of the city of {city} is in the background."
+
+# How often the seasonal bouquet description is re-randomized, in seconds.
+bouquet_reseed_seconds = 3600
+
+[display]
+# fullscreen: OpenCV fullscreen window (what the original scripts did)
+# window: a normal, resizable window - handy for testing on a laptop
+# none: generate and save images without opening any window (headless)
+mode = "fullscreen"
+monitor_index = 0
+show_clock_overlay = true
+# Path to a .ttf/.otf font for the clock overlay. Leave unset to use
+# Pillow's built-in scalable font, which needs no extra files.
+# font_path = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+font_size = 36
+
+[output]
+image_path = "~/.local/share/flowervase/foo.png"
+log_dir = "~/.local/share/flowervase/flower-log"
+save_history = true
+
+[weather]
+enabled = true
+request_timeout_seconds = 10
+
+[schedule]
+align_to_minute = true
+refresh_seconds = 60
+error_backoff_seconds = 15

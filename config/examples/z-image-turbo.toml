@@ -1,0 +1,105 @@
+# flowervase configuration - Z-Image-Turbo, on an 11GB RTX 2080 Ti
+#
+# Save this next to flowervase-app (or anywhere) as config.toml, then:
+#   flowervase run --config config.toml
+#   flowervase screenshots --config config.toml
+#
+# Unlike the two SDXL-family models, Z-Image-Turbo (6B params) does not
+# comfortably fit an 11GB card at full precision, and even "4bit"
+# quantization alone was observed to still hit CUDA out of memory on this
+# card (see README "Reducing VRAM usage"). So this config fixes:
+#   - width = 512, height = 896 - below Z-Image-Turbo's own recommended
+#     resolution range (roughly 768-1280px per side - see the "Alternate
+#     models" comments in config/config.example.toml for the full
+#     resolution-bucket table), but the only size confirmed to both fit
+#     this card's VRAM and land comfortably inside a 60s refresh_seconds
+#     budget. The delivered screenshots gallery (README) was generated at
+#     this exact resolution and held up fine visually.
+#   - Every VRAM-saving knob turned on: attention_slicing, vae_tiling,
+#     quantization = "4bit", AND cpu_offload = "model" together (not just
+#     quantization alone).
+# Needs the "z-image" and "quantization" extras:
+#   pip install -e ".[z-image,quantization]"
+
+[location]
+city = "Nashville"
+region = "Tennessee"
+country = "United States"
+latitude = 36.1659
+longitude = -86.7844
+timezone = "America/Chicago"
+
+[generation]
+model = "Tongyi-MAI/Z-Image-Turbo"
+
+# "auto" picks CUDA if available, then Apple Silicon (mps), then CPU.
+device = "auto"
+
+# Z-Image-Turbo ships its own diffusers pipeline class, not the generic
+# "auto" one.
+pipeline = "z-image"
+
+# Z-Image-Turbo's own model card recommends bfloat16. If generation is
+# slower than expected on this pre-Ampere GPU (the 2080 Ti has no
+# dedicated tensor-core acceleration for bfloat16 the way it does for
+# float16), switch this to "float16" instead.
+dtype = "bfloat16"
+
+# Fixed at 512x896 for this card/budget - see the note at the top of this
+# file. Do not raise this without re-timing (`flowervase run --once
+# --verbose`) and re-checking VRAM headroom first.
+width = 512
+height = 896
+num_inference_steps = 9
+guidance_scale = 0.0
+
+# Leave unset for a different random image every refresh. Set to an integer
+# to make the same prompt always render the same image (useful for testing).
+# seed = 42
+
+# --- VRAM usage ---------------------------------------------------------
+# All four knobs on - required on this card at this resolution/step count
+# (quantization alone was observed to still OOM). See "Reducing VRAM
+# usage" in the README for the full picture and the measured numbers.
+attention_slicing = true
+vae_tiling = true
+cpu_offload = "model"  # required alongside quantization on an 11GB card
+quantization = "4bit"  # the single biggest VRAM reduction, at some image-quality cost
+
+# Only needed for gated/private models - Z-Image-Turbo doesn't need one.
+# Prefer the HUGGINGFACE_TOKEN or HF_TOKEN environment variable instead of
+# putting a real token in a config file you might share.
+# huggingface_token = ""
+
+# How the four ingredients (time of day, weather, bouquet, wilting) get
+# assembled into the final prompt. {city} comes from [location] above.
+prompt_template = "Modern black glass vase with a bouquet sitting on a table outside {time_phrase}. The weather is {weather}. {bouquet} {wilting} The skyline of the city of {city} is in the background."
+
+# How often the seasonal bouquet description is re-randomized, in seconds.
+bouquet_reseed_seconds = 3600
+
+[display]
+# fullscreen: OpenCV fullscreen window (what the original scripts did)
+# window: a normal, resizable window - handy for testing on a laptop
+# none: generate and save images without opening any window (headless)
+mode = "fullscreen"
+monitor_index = 0
+show_clock_overlay = true
+# Path to a .ttf/.otf font for the clock overlay. Leave unset to use
+# Pillow's built-in scalable font, which needs no extra files.
+# font_path = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+font_size = 36
+
+[output]
+image_path = "~/.local/share/flowervase/foo.png"
+log_dir = "~/.local/share/flowervase/flower-log"
+save_history = true
+
+[weather]
+enabled = true
+request_timeout_seconds = 10
+
+[schedule]
+align_to_minute = true
+refresh_seconds = 60
+error_backoff_seconds = 15
