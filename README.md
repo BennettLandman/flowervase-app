@@ -1,4 +1,4 @@
-# flowervase
+# AI Flower Vase
 
 Repo: https://github.com/bennettlandman/flowervase-app
 

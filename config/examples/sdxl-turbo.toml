@@ -1,5 +1,5 @@
-# flowervase configuration - SDXL-Turbo (the project default), on an
-# 11GB RTX 2080 Ti
+# AI Flower Vase configuration - SDXL-Turbo (the project default), on
+# an 11GB RTX 2080 Ti
 #
 # Save this next to flowervase-app (or anywhere) as config.toml, then:
 #   flowervase run --config config.toml
