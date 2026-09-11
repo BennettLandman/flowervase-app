@@ -41,6 +41,7 @@ def run(config: Config, *, once: bool = False, dry_run: bool = False) -> None:
         config.location.country,
         config.location.latitude,
         config.location.longitude,
+        config.location.timezone,
     )
 
     config.output.image_path.parent.mkdir(parents=True, exist_ok=True)

@@ -14,6 +14,9 @@ region = "Tennessee"
 country = "United States"
 latitude = 36.1659
 longitude = -86.7844
+# IANA name (e.g. "America/Chicago", "America/New_York") - this is what's
+# actually used to compute local sunrise/sunset for the time-of-day phrase,
+# so it needs to match where the vase is, not just city/region/country above.
 timezone = "America/Chicago"
 
 [generation]
@@ -87,6 +90,9 @@ font_size = 36
 [output]
 image_path = "~/.local/share/flowervase/foo.png"
 log_dir = "~/.local/share/flowervase/flower-log"
+# Every cycle's image is also archived here as "<timestamp>.jpg", alongside a
+# same-named "<timestamp>.txt" holding the exact prompt that generated it -
+# useful for checking why a particular image came out the way it did.
 save_history = true
 
 [weather]
