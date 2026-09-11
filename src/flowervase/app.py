@@ -118,6 +118,9 @@ def _run_one_cycle(config: Config, location, generator, display, *, dry_run: boo
     if config.output.save_history:
         history_path = config.output.log_dir / f"{now.strftime('%Y%m%d-%H%M%S')}.jpg"
         image.convert("RGB").save(history_path)
+        # Same name as the jpeg, .txt instead - lets you check, for any saved
+        # image, exactly what prompt (including the time-of-day phrase) produced it.
+        history_path.with_suffix(".txt").write_text(ctx.prompt + "\n", encoding="utf-8")
 
     if display is not None:
         display.show(str(config.output.image_path))
