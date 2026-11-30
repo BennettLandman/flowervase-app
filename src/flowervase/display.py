@@ -32,18 +32,46 @@ class Display:
 
         import screeninfo
 
+        self._fullscreen = config.mode == "fullscreen"
         cv2.namedWindow(_WINDOW_NAME, cv2.WINDOW_NORMAL)
-        if config.mode == "fullscreen":
+        if self._fullscreen:
             try:
                 monitors = screeninfo.get_monitors()
                 monitor = monitors[config.monitor_index]
                 self._width, self._height = monitor.width, monitor.height
+                # Put the window on the chosen monitor first, so fullscreen
+                # fills that monitor rather than whichever one it opened on.
+                cv2.moveWindow(_WINDOW_NAME, monitor.x, monitor.y)
             except Exception:  # noqa: BLE001 - any monitor-detection failure should degrade, not crash
                 logger.warning("Could not read monitor info; falling back to 1920x1080.", exc_info=True)
                 self._width, self._height = 1920, 1080
-            cv2.setWindowProperty(_WINDOW_NAME, cv2.WND_PROP_FULLSCREEN, cv2.WINDOW_FULLSCREEN)
+            self._request_fullscreen()
         else:
             self._width, self._height = None, None
+
+    def _request_fullscreen(self) -> None:
+        cv2.setWindowProperty(_WINDOW_NAME, cv2.WND_PROP_FULLSCREEN, cv2.WINDOW_FULLSCREEN)
+
+    def _ensure_fullscreen(self) -> None:
+        """Re-request fullscreen if the window isn't fullscreen right now.
+
+        Asking once, before the window has ever been shown, isn't enough
+        everywhere: some window managers (notably GNOME on Wayland, the
+        default on recent Ubuntu releases, where OpenCV's window goes through
+        XWayland) ignore a fullscreen request made before the window is
+        mapped, leaving a plain window. Asking again once something is on
+        screen fixes that, and doing it on every frame also recovers if the
+        window manager later drops fullscreen (screen lock, monitor hotplug).
+        """
+        try:
+            is_fullscreen = (
+                cv2.getWindowProperty(_WINDOW_NAME, cv2.WND_PROP_FULLSCREEN) == cv2.WINDOW_FULLSCREEN
+            )
+        except cv2.error:
+            is_fullscreen = False
+        if not is_fullscreen:
+            self._request_fullscreen()
+            cv2.waitKey(1)  # let the GUI backend process the request
 
     def show(self, image_path: str) -> None:
         if not self._enabled:
@@ -55,6 +83,8 @@ class Display:
         if self._width and self._height:
             image = cv2.resize(image, (self._width, self._height))
         cv2.imshow(_WINDOW_NAME, image)
+        if self._fullscreen:
+            self._ensure_fullscreen()
 
     def poll_quit(self, wait_ms: int = 1) -> bool:
         """Pump the GUI event loop; return True if the user asked to quit."""

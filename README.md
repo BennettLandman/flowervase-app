@@ -318,6 +318,15 @@ a headless server, either run flowervase from a session that has
 `DISPLAY` set to a real X server, or set `display.mode = "none"` in your
 config and just use the saved image file at `output.image_path`.
 
+**It opens in a normal window instead of fullscreen (e.g. after an Ubuntu
+upgrade)** — newer Ubuntu releases run GNOME on Wayland, where OpenCV's
+window goes through XWayland and a fullscreen request made before the
+window is first shown can be ignored. flowervase now asks again after each
+image is shown, so update to the latest version (`git pull`). If it still
+stays windowed, check `echo $XDG_SESSION_TYPE` (`wayland` vs `x11`) and,
+as a fallback, pick "Ubuntu on Xorg" from the gear menu on the login
+screen if your release still offers it.
+
 **Weather always says the same thing** — check `flowervase run --verbose`
 for a logged warning; if the Open-Meteo request is failing (no network, or
 the server has no outbound internet access), weather falls back to a
